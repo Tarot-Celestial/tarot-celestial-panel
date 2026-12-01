@@ -19,12 +19,16 @@ import {
 } from "lucide-react";
 import styles from "./CentralWhatsAppPanel.module.css";
 
+type InitialContact = { peer: string; account: string; session: string };
+type Props = { initialContact?: InitialContact };
+
 type GatewayState = "idle" | "connecting" | "qr" | "connected";
 
 type StatusPayload = {
   ok: boolean;
   error?: string;
   state?: GatewayState;
+  session?: string;
   reason?: string | null;
   qr?: string | null;
   me?: { id: string; name: string | null; phone: string | null } | null;
@@ -56,6 +60,15 @@ type Message = {
 };
 
 const STATUS_POLL_MS = 3000;
+
+function matchesContact(status: StatusPayload | null, contact: InitialContact) {
+  return status?.ok === true && status.state === "connected" &&
+    status.session === contact.session && status.me?.id === contact.account;
+}
+
+function scopedChat(chats: Chat[], contact: InitialContact) {
+  return chats.filter((chat) => chat.id === contact.peer && !chat.isGroup);
+}
 
 function formatPhone(phone: string | null | undefined) {
   if (!phone) return "";
@@ -107,6 +120,10 @@ function friendlyError(code: string | undefined) {
       return "No se puede contactar con el servicio de WhatsApp. Comprueba que el gateway está encendido.";
     case "UNAUTHORIZED":
       return "El secreto del gateway no coincide con el del panel.";
+    case "WHATSAPP_SESSION_CHANGED":
+      return "La cuenta o sesión de WhatsApp no coincide con la conversación de Comercial.";
+    case "WHATSAPP_RECIPIENT_UNVERIFIED":
+      return "No se ha podido verificar este chat en la cuenta conectada.";
     case "NOT_CONNECTED":
       return "WhatsApp se ha desconectado. Vuelve a vincularlo.";
     case "NOT_ON_WHATSAPP":
@@ -146,7 +163,15 @@ function Ticks({ status }: { status: number | null }) {
   return <CheckCheck size={14} className={status >= 4 ? styles.read : undefined} aria-label={status >= 4 ? "Leído" : "Entregado"} />;
 }
 
-export default function CentralWhatsAppPanel() {
+export default function CentralWhatsAppPanel({ initialContact }: Props = {}) {
+  const peer = initialContact?.peer;
+  const account = initialContact?.account;
+  const session = initialContact?.session;
+  const contact = useMemo(() => peer && account && session ? { peer, account, session } : undefined, [peer, account, session]);
+  return <WhatsAppInbox key={contact ? JSON.stringify(contact) : "inbox"} initialContact={contact} />;
+}
+
+function WhatsAppInbox({ initialContact }: Props) {
   const sb = useMemo(() => supabaseBrowser(), []);
   const [status, setStatus] = useState<StatusPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -165,6 +190,7 @@ export default function CentralWhatsAppPanel() {
   const lastRevRef = useRef<string | null>(null);
   const selectedRef = useRef<string | null>(null);
   const autoStartRef = useRef(false);
+  const scopedPollingRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef(true);
 
@@ -175,26 +201,57 @@ export default function CentralWhatsAppPanel() {
       const { data } = await sb.auth.getSession();
       const token = data.session?.access_token;
       if (!token) throw new Error("NO_AUTH");
-      const response = await fetch(`/api/central/whatsapp?action=${path}`, {
-        method: init.method || "GET",
-        cache: "no-store",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
-        },
-        body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-      });
-      const json = await response.json().catch(() => ({ ok: false, error: `HTTP_${response.status}` }));
-      if (!response.ok || !json?.ok) throw new Error(json?.error || `HTTP_${response.status}`);
-      return json;
+      const request = async (action: string, options: { method?: "GET" | "POST"; body?: unknown } = {}) => {
+        const response = await fetch(`/api/central/whatsapp?action=${action}`, {
+          method: options.method || "GET",
+          cache: "no-store",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
+          },
+          body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        });
+        const json = await response.json().catch(() => ({ ok: false, error: `HTTP_${response.status}` }));
+        if (!response.ok || !json?.ok) throw new Error(json?.error || `HTTP_${response.status}`);
+        return json;
+      };
+      if (initialContact && path !== "status") {
+        const action = path.split("&")[0];
+        if (!["chats", "messages", "read", "send"].includes(action)) throw new Error("FORBIDDEN");
+        if ((action === "messages" || action === "read") &&
+            new URLSearchParams(path.slice(path.indexOf("&") + 1)).get("jid") !== initialContact.peer) {
+          throw new Error("WHATSAPP_RECIPIENT_UNVERIFIED");
+        }
+        if (action === "send" && (init.body as { jid?: string } | undefined)?.jid !== initialContact.peer) {
+          throw new Error("WHATSAPP_RECIPIENT_UNVERIFIED");
+        }
+        if (!matchesContact(await request("status"), initialContact)) throw new Error("WHATSAPP_SESSION_CHANGED");
+        const result = await request(path, init);
+        // Never expose messages or chat data after a change of connected account.
+        if ((action === "chats" || action === "messages") &&
+            !matchesContact(await request("status"), initialContact)) throw new Error("WHATSAPP_SESSION_CHANGED");
+        if (action === "messages" && (result.chat?.id !== initialContact.peer || result.chat?.isGroup)) {
+          throw new Error("WHATSAPP_RECIPIENT_UNVERIFIED");
+        }
+        return result;
+      }
+      return request(path, init);
     },
-    [sb]
+    [sb, initialContact]
   );
 
   const loadChats = useCallback(async () => {
     const json = await api("chats");
-    if (mountedRef.current) setChats(Array.isArray(json.chats) ? json.chats : []);
-  }, [api]);
+    if (!mountedRef.current) return;
+    const next: Chat[] = Array.isArray(json.chats) ? json.chats : [];
+    if (initialContact) {
+      const matching = scopedChat(next, initialContact);
+      setChats(matching);
+      setSelectedId(matching[0]?.id || null);
+    } else {
+      setChats(next);
+    }
+  }, [api, initialContact]);
 
   const loadMessages = useCallback(
     async (chatId: string, showLoading = false) => {
@@ -235,21 +292,33 @@ export default function CentralWhatsAppPanel() {
   }, [api]);
 
   const pollStatus = useCallback(async () => {
+    if (initialContact && scopedPollingRef.current) return;
+    if (initialContact) scopedPollingRef.current = true;
     try {
       const json: StatusPayload = await api("status");
       if (!mountedRef.current) return;
       setStatus(json);
       setError(null);
+      if (initialContact && !matchesContact(json, initialContact)) {
+        lastRevRef.current = null;
+        setChats([]);
+        setSelectedId(null);
+        setMessages([]);
+        setDraft("");
+        setError(friendlyError("WHATSAPP_SESSION_CHANGED"));
+        return;
+      }
 
       // La primera vez que se abre el apartado sin sesión, mostramos el QR directamente.
-      if (json.state === "idle" && !json.reason && !autoStartRef.current) {
+      if (!initialContact && json.state === "idle" && !json.reason && !autoStartRef.current) {
         autoStartRef.current = true;
         void start();
       }
 
       if (json.state === "connected" && json.rev && json.rev !== lastRevRef.current) {
-        lastRevRef.current = json.rev;
+        if (!initialContact) lastRevRef.current = json.rev;
         await loadChats();
+        if (initialContact) lastRevRef.current = json.rev;
         const current = selectedRef.current;
         if (current) await loadMessages(current);
       }
@@ -259,8 +328,18 @@ export default function CentralWhatsAppPanel() {
       const code = String(e?.message || "");
       setStatus((prev) => (code === "GATEWAY_NOT_CONFIGURED" ? { ok: false, error: code } : prev));
       setError(friendlyError(code));
+      if (initialContact) {
+        lastRevRef.current = null;
+        setStatus(null);
+        setChats([]);
+        setSelectedId(null);
+        setMessages([]);
+        setDraft("");
+      }
+    } finally {
+      if (initialContact) scopedPollingRef.current = false;
     }
-  }, [api, loadChats, loadMessages, start]);
+  }, [api, loadChats, loadMessages, start, initialContact]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -398,6 +477,7 @@ export default function CentralWhatsAppPanel() {
   const totalUnread = chats.reduce((sum, c) => sum + (c.unread || 0), 0);
   const state = status?.state;
   const notConfigured = status?.error === "GATEWAY_NOT_CONFIGURED";
+  const showInbox = state === "connected" && (!initialContact || matchesContact(status, initialContact));
 
   const badge = notConfigured
     ? { cls: styles.off, label: "Sin configurar" }
@@ -430,7 +510,7 @@ export default function CentralWhatsAppPanel() {
             <i /> {badge.label}
             {state === "connected" && totalUnread > 0 ? <b>{totalUnread}</b> : null}
           </span>
-          {(state === "connected" || state === "qr" || state === "connecting") && (
+          {!initialContact && (state === "connected" || state === "qr" || state === "connecting") && (
             <button type="button" className={styles.ghostButton} onClick={logout} disabled={busy !== null}>
               <LogOut size={16} />
               {busy === "logout" ? "Cerrando…" : state === "connected" ? "Cerrar sesión" : "Reiniciar QR"}
@@ -459,7 +539,7 @@ export default function CentralWhatsAppPanel() {
         </div>
       )}
 
-      {!notConfigured && state !== "connected" && (
+      {!initialContact && !notConfigured && state !== "connected" && (
         <div className={styles.linkCard}>
           <div className={styles.qrBox}>
             {state === "qr" && status?.qr ? (
@@ -501,7 +581,7 @@ export default function CentralWhatsAppPanel() {
         </div>
       )}
 
-      {state === "connected" && (
+      {showInbox && (
         <div className={`${styles.inbox} ${selectedId ? styles.hasSelection : ""}`}>
           <aside className={styles.chatList}>
             <div className={styles.listTools}>
@@ -509,7 +589,7 @@ export default function CentralWhatsAppPanel() {
                 <Search size={15} />
                 <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar chat o número" />
               </label>
-              <button
+              {!initialContact && <button
                 type="button"
                 className={styles.iconButton}
                 onClick={() => setNewChatOpen((v) => !v)}
@@ -517,10 +597,10 @@ export default function CentralWhatsAppPanel() {
                 aria-label="Nuevo chat"
               >
                 <MessageCirclePlus size={18} />
-              </button>
+              </button>}
             </div>
 
-            {newChatOpen && (
+            {!initialContact && newChatOpen && (
               <form className={styles.newChat} onSubmit={startNewChat}>
                 <input
                   value={newPhone}
@@ -540,7 +620,7 @@ export default function CentralWhatsAppPanel() {
               <div className={styles.empty}>Cargando chats recientes… {Math.round(status.historyProgress)}%</div>
             )}
             {chats.length === 0 && (status?.historyProgress == null || status.historyProgress >= 100) && (
-              <div className={styles.empty}>Aún no hay chats. Los mensajes nuevos aparecerán aquí al instante.</div>
+              <div className={styles.empty}>{initialContact ? "La conversación aún no está disponible en esta cuenta." : "Aún no hay chats. Los mensajes nuevos aparecerán aquí al instante."}</div>
             )}
 
             <ul>
