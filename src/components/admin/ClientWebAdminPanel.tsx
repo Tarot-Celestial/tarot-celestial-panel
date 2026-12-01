@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Ban, CheckCircle2, Coins, ExternalLink, Eye, Globe2, KeyRound, LockKeyhole, Search, ShieldCheck, Sparkles, LockKeyholeOpen, UserRoundCheck, WandSparkles, X } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 import styles from "./ClientWebAdminPanel.module.css";
@@ -85,29 +85,46 @@ export default function ClientWebAdminPanel({ onOpenCrm, onManageRank }: Props) 
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
 
+  const criteria = JSON.stringify([access, account, page, q, rank]);
+  const latestCriteria = useRef(criteria);
+  latestCriteria.current = criteria;
+  const requestVersion = useRef(0);
+  const requestAbort = useRef<AbortController | null>(null);
   const token = useCallback(async () => (await sb.auth.getSession()).data.session?.access_token || "", []);
 
   const load = useCallback(async () => {
+    if (latestCriteria.current !== criteria) return;
+    const version = ++requestVersion.current;
+    requestAbort.current?.abort();
+    const controller = new AbortController();
+    requestAbort.current = controller;
     setLoading(true);
     setError("");
     try {
       const t = await token();
+      if (controller.signal.aborted || latestCriteria.current !== criteria) return;
       const params = new URLSearchParams({ page: String(page), page_size: "20", q, rank, account, access });
-      const response = await fetch(`/api/admin/client-web?${params}`, { headers: { Authorization: `Bearer ${t}` }, cache: "no-store" });
+      const response = await fetch(`/api/admin/client-web?${params}`, { headers: { Authorization: `Bearer ${t}` }, cache: "no-store", signal: controller.signal });
       const json = await response.json();
+      if (controller.signal.aborted || version !== requestVersion.current || latestCriteria.current !== criteria) return;
       if (!response.ok || !json?.ok) throw new Error(json?.error || "No se pudieron cargar los clientes web.");
       setRows(Array.isArray(json.rows) ? json.rows : []);
       setPagination(json.pagination || { page: 1, total: 0, total_pages: 1 });
-      setTotals(json.totals || { web: 0, active: 0, blocked: 0, without_access: 0 });
+      if (json.totals) setTotals(json.totals);
       setSelected((current) => current ? (json.rows || []).find((row: ClientWebRow) => row.id === current.id) || current : null);
     } catch (e: any) {
-      setError(e?.message || "No se pudieron cargar los clientes web.");
+      if (!controller.signal.aborted && version === requestVersion.current && latestCriteria.current === criteria) setError(e?.message || "No se pudieron cargar los clientes web.");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted && version === requestVersion.current && latestCriteria.current === criteria) setLoading(false);
     }
-  }, [access, account, page, q, rank, token]);
+  }, [access, account, criteria, page, q, rank, token]);
 
-  useEffect(() => { void load(); }, [load]);
+  const latestLoad = useRef(load);
+  latestLoad.current = load;
+  useEffect(() => {
+    const timer = window.setTimeout(() => void load(), q.trim() ? 250 : 0);
+    return () => { window.clearTimeout(timer); ++requestVersion.current; requestAbort.current?.abort(); };
+  }, [load, q]);
   useEffect(() => {
     const interval = window.setInterval(() => void load(), 60000);
     return () => window.clearInterval(interval);
@@ -148,7 +165,7 @@ export default function ClientWebAdminPanel({ onOpenCrm, onManageRank }: Props) 
       setBlockReason("");
       setBlockUntil("");
       setMessage("Cambios aplicados correctamente.");
-      await load();
+      await latestLoad.current();
     } catch (e: any) {
       setMessage(e?.message || "No se pudo completar la acción.");
     } finally {
@@ -171,7 +188,7 @@ export default function ClientWebAdminPanel({ onOpenCrm, onManageRank }: Props) 
       if (!response.ok || !json?.ok) throw new Error(json?.error || "No se pudo eliminar la ficha duplicada.");
       if (selected?.id === deleteTarget.id) setSelected(null);
       setDeleteTarget(null);
-      await load();
+      await latestLoad.current();
     } catch (e: any) {
       setDeleteError(e?.message || "No se pudo eliminar la ficha duplicada.");
     } finally {

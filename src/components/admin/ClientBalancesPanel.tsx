@@ -8,6 +8,7 @@ import styles from "./ClientBalancesPanel.module.css";
 type Client = { id: string; nombre: string; apellido: string; telefono: string; email: string };
 type CoinsAdjustment = { operation_id: string; amount: number; reason: string; before_balance: number; after_balance: number; created_at: string; movement_id: string | null };
 type OracleGrant = CoinsAdjustment & { cliente_id: string; actor_name: string | null; actor_user_id: string; replayed?: boolean };
+type CoinsReview = { clientId: string; amount: number; reason: string; balance: number };
 type OracleReview = { clientId: string; amount: number; reason: string };
 type OracleBalance = { credits: number; history: OracleGrant[] };
 type PurchaseCoinsHistory = { limit: number; items: { payment_id: string; created_at: string; amount: number; currency: string; method: string; benefits: PurchaseBenefitSummary }[] };
@@ -50,6 +51,8 @@ export default function ClientBalancesPanel() {
   const [reason, setReason] = useState("");
   const [coinsAmount, setCoinsAmount] = useState("");
   const [coinsReason, setCoinsReason] = useState("");
+  const [coinsDirection, setCoinsDirection] = useState<"add" | "remove">("add");
+  const [coinsReview, setCoinsReview] = useState<CoinsReview | null>(null);
   const [oracleAmount, setOracleAmount] = useState("");
   const [oracleReason, setOracleReason] = useState("");
   const [oracleReview, setOracleReview] = useState<OracleReview | null>(null);
@@ -100,6 +103,7 @@ export default function ClientBalancesPanel() {
     if (active.current === client.id) { void refresh(client.id); return; }
     active.current = client.id; ++version.current;
     setSelected(client); setDetail(null); setError(""); setMessage(""); setReason(""); setCoinsAmount(""); setCoinsReason(""); setUpdated("");
+    setCoinsDirection("add"); setCoinsReview(null);
     setOracleAmount(""); setOracleReason(""); setOracleReview(null);
   }
   function reviewOracle(event: React.FormEvent) {
@@ -107,6 +111,16 @@ export default function ClientBalancesPanel() {
     if (saving.current || operation.current || !selected || active.current !== selected.id || !oracleValid || oracleReview) return;
     setOracleReview({ clientId: selected.id, amount: Number(oracleAmount), reason: oracleReason.trim() });
     setMessage("");
+  }
+  function submitCoins(event: React.FormEvent) {
+    event.preventDefault();
+    if (coinsDirection === "add" || (operation.current?.kind === "coins" && operation.current.uncertain)) {
+      void adjust(event, "coins");
+      return;
+    }
+    if (saving.current || operation.current || !selected || active.current !== selected.id || detail?.cliente.id !== selected.id || !coinsValid || coinsReview) return;
+    setCoinsReview({ clientId: selected.id, amount: coinsValue, reason: coinsReason.trim(), balance: detail.wallet.coins });
+    setMessage(""); setError("");
   }
   async function adjust(event: React.SyntheticEvent, kind: AdjustmentKind) {
     event.preventDefault();
@@ -117,8 +131,13 @@ export default function ClientBalancesPanel() {
         if (!oracleValid || oracleReview?.clientId !== selected.id) return;
         payload = { action: "oracle", amount: oracleReview.amount, reason: oracleReview.reason };
       } else if (kind === "coins") {
-        if (!coinsValid) return;
-        payload = { action: "coins", amount: Number(coinsAmount), reason: coinsReason.trim() };
+        if (coinsDirection === "remove") {
+          if (!coinsReview || coinsReview.clientId !== selected.id) return;
+          payload = { action: "remove_coins", amount: coinsReview.amount, reason: coinsReview.reason, expected_balance: coinsReview.balance };
+        } else {
+          if (!coinsValid) return;
+          payload = { action: "coins", amount: Number(coinsAmount), reason: coinsReason.trim() };
+        }
       } else {
         if (!valid || (direction < 0 && Number(quantity) > count)) return;
         payload = { level, delta: direction * Number(quantity), reason: reason.trim() };
@@ -136,8 +155,9 @@ export default function ClientBalancesPanel() {
       if (kind === "coins") {
         const adjustment = data.adjustment as CoinsAdjustment;
         if (!adjustment || !Number.isSafeInteger(adjustment.before_balance) || !Number.isSafeInteger(adjustment.after_balance)) throw new Error("La respuesta no confirma el saldo. Reintenta la misma operación.");
-        setCoinsAmount(""); setCoinsReason("");
-        setMessage(`Coins añadidos a ${pending.clientName}. Saldo: ${formatCoins(adjustment.before_balance)} → ${formatCoins(adjustment.after_balance)} Coins. Guardado en su historial y ficha.`);
+        const removed = JSON.parse(pending.body).action === "remove_coins";
+        setCoinsAmount(""); setCoinsReason(""); setCoinsReview(null);
+        setMessage(`Coins ${removed ? "retirados" : "añadidos"} a ${pending.clientName}. Saldo: ${formatCoins(adjustment.before_balance)} → ${formatCoins(adjustment.after_balance)} Coins. ${removed ? "Guardado solo en el historial de administración." : "Guardado en su historial y ficha."}`);
         setDetail(current => current?.cliente.id === pending.clientId ? { ...current, wallet: { ...current.wallet, coins: adjustment.after_balance } } : current);
       } else if (kind === "oracle") {
         const granted = data.adjustment as OracleGrant | undefined;
@@ -166,7 +186,13 @@ export default function ClientBalancesPanel() {
       // prove the original operation failed. Keep its exact body for reconciliation.
       const definitive = !pending.uncertain && e instanceof RequestError && e.definitive;
       setUncertain(!definitive);
-      if (definitive) { operation.current = null; setOperationKind(null); }
+      if (definitive) {
+        operation.current = null; setOperationKind(null);
+        if (kind === "coins" && JSON.parse(pending.body).action === "remove_coins") {
+          setCoinsReview(null);
+          await refresh(pending.clientId);
+        }
+      }
       else pending.uncertain = true;
       setError(e instanceof Error ? e.message : "No se pudo confirmar el ajuste. Reintenta.");
     }
@@ -177,7 +203,9 @@ export default function ClientBalancesPanel() {
   const valid = Number.isInteger(Number(quantity)) && Number(quantity) >= 1 && Number(quantity) <= 100 && reason.trim().length >= 3 && reason.trim().length <= 500;
   const coinsValue = Number(coinsAmount);
   const coinsAmountValid = Number.isSafeInteger(coinsValue) && coinsValue >= 1 && coinsValue <= 1_000_000;
-  const coinsValid = coinsAmountValid && coinsReason.trim().length >= 3 && coinsReason.trim().length <= 500;
+  const removingCoins = coinsDirection === "remove";
+  const coinsValid = coinsAmountValid && coinsReason.trim().length >= 3 && coinsReason.trim().length <= 500
+    && (!removingCoins || (detail != null && Number.isSafeInteger(detail.wallet.coins) && coinsValue <= detail.wallet.coins));
   const coinsUncertain = uncertain && operationKind === "coins";
   const spinsUncertain = uncertain && operationKind === "spins";
   const oracleUncertain = uncertain && operationKind === "oracle";
@@ -236,18 +264,27 @@ export default function ClientBalancesPanel() {
           </div>
         </section>
         <section className={styles.coinsSection} aria-labelledby="admin-add-coins-title">
-          <form onSubmit={event => void adjust(event, "coins")} className={`${styles.adjust} ${styles.coinsAdjust}`} aria-labelledby="admin-add-coins-title">
-            <div><span className={styles.eyebrow}>COINS · AÑADIR SALDO</span><h3 id="admin-add-coins-title">Añadir Coins</h3><p>Se suman al saldo de <strong>{name(selected)}</strong>. No cambia sus giros ni sus minutos.</p></div>
-            <fieldset disabled={locked}>
-              <label>Coins que quieres añadir<input type="number" inputMode="numeric" min={1} max={1_000_000} step={1} value={coinsAmount} onChange={e => { if (!operation.current) setCoinsAmount(e.target.value); }} required aria-describedby="admin-coins-limit" placeholder="Ej. 50" /></label>
-              <p id="admin-coins-limit" className={styles.muted}>Solo cantidades enteras positivas, entre 1 y 1.000.000 Coins.</p>
-              <label>Motivo de los Coins<textarea value={coinsReason} onChange={e => { if (!operation.current) setCoinsReason(e.target.value); }} minLength={3} maxLength={500} required aria-describedby="admin-coins-reason-help" placeholder="Ej. Premio del sorteo o compensación acordada" /></label>
-              <p id="admin-coins-reason-help" className={styles.muted}>La clienta también verá este motivo en su aviso de Coins.</p>
+          <form onSubmit={submitCoins} className={`${styles.adjust} ${styles.coinsAdjust}`} aria-labelledby="admin-add-coins-title">
+            <div><span className={styles.eyebrow}>COINS · {removingCoins ? "QUITAR SALDO" : "AÑADIR SALDO"}</span><h3 id="admin-add-coins-title">{removingCoins ? "Quitar Coins" : "Añadir Coins"}</h3><p>{removingCoins ? "Se restan del saldo de " : "Se suman al saldo de "}<strong>{name(selected)}</strong>. No cambia sus giros ni sus minutos.</p></div>
+            <fieldset disabled={locked || !!coinsReview}>
+              <label>Operación<select value={coinsDirection} onChange={e => { if (!operation.current && !coinsReview) { setCoinsDirection(e.target.value === "remove" ? "remove" : "add"); setCoinsAmount(""); setCoinsReason(""); } }}><option value="add">Añadir Coins</option><option value="remove">Quitar Coins</option></select></label>
+              <label>Coins que quieres {removingCoins ? "quitar" : "añadir"}<input type="number" inputMode="numeric" min={1} max={removingCoins ? Math.min(1_000_000, detail.wallet.coins) : 1_000_000} step={1} value={coinsAmount} onChange={e => { if (!operation.current) setCoinsAmount(e.target.value); }} required aria-describedby="admin-coins-limit" placeholder="Ej. 50" /></label>
+              <p id="admin-coins-limit" className={styles.muted}>{removingCoins ? "Solo cantidades enteras positivas, sin superar el saldo disponible ni 1.000.000 Coins." : "Solo cantidades enteras positivas, entre 1 y 1.000.000 Coins."}</p>
+              <label>Motivo de los Coins<textarea value={coinsReason} onChange={e => { if (!operation.current) setCoinsReason(e.target.value); }} minLength={3} maxLength={500} required aria-describedby="admin-coins-reason-help" placeholder={removingCoins ? "Ej. Corrección de saldo" : "Ej. Premio del sorteo o compensación acordada"} /></label>
+              <p id="admin-coins-reason-help" className={styles.muted}>{removingCoins ? "Motivo visible solo en el historial de administración. No se envía aviso a la clienta." : "La clienta también verá este motivo en su aviso de Coins."}</p>
             </fieldset>
-            <div className={styles.coinsPreview} aria-live="polite" aria-atomic="true"><span>Saldo actual <strong>{formatCoins(detail.wallet.coins)} Coins</strong></span><span className={styles.previewArrow} aria-hidden="true">→</span><span>Saldo tras añadir <strong>{coinsAmountValid ? `${formatCoins(detail.wallet.coins + coinsValue)} Coins` : "Indica la cantidad"}</strong></span></div>
+            <div className={styles.coinsPreview} aria-live="polite" aria-atomic="true"><span>Saldo actual <strong>{formatCoins(coinsReview?.balance ?? detail.wallet.coins)} Coins</strong></span><span className={styles.previewArrow} aria-hidden="true">→</span><span>Saldo tras {removingCoins ? "quitar" : "añadir"} <strong>{coinsReview ? `${formatCoins(coinsReview.balance - coinsReview.amount)} Coins` : coinsAmountValid && (!removingCoins || coinsValue <= detail.wallet.coins) ? `${formatCoins(detail.wallet.coins + (removingCoins ? -coinsValue : coinsValue))} Coins` : removingCoins && coinsAmountValid ? "Saldo insuficiente" : "Indica la cantidad"}</strong></span></div>
             <p className={styles.muted}>Vista previa con el último saldo consultado. Al guardar se confirma el saldo real.</p>
             {coinsUncertain && <p role="status" className={styles.pending}>No se ha podido confirmar el resultado. Mantén esta cuenta abierta y reintenta la misma operación para comprobarla sin duplicar los Coins.</p>}
-            <button disabled={busy || (uncertain && !coinsUncertain) || (!coinsUncertain && !coinsValid)}>{busy && operationKind === "coins" ? "Añadiendo Coins…" : coinsUncertain ? "Comprobar y reintentar los mismos Coins" : "Añadir Coins"}</button>
+            {coinsReview ? <div className={styles.oracleConfirmation} aria-label="Confirmación de retirada de Coins">
+              <strong>Quitar {formatCoins(coinsReview.amount)} Coins a {name(selected)}</strong>
+              <p>{formatCoins(coinsReview.balance)} − {formatCoins(coinsReview.amount)} = {formatCoins(coinsReview.balance - coinsReview.amount)} Coins</p>
+              <p>{coinsReview.reason}</p>
+              <div className={styles.oracleActions}>
+                {!coinsUncertain && <button type="button" className={styles.editOracle} disabled={locked} onClick={() => { if (!operation.current && !saving.current) setCoinsReview(null); }}>Volver a editar</button>}
+                <button type="button" disabled={busy || (uncertain && !coinsUncertain)} onClick={event => void adjust(event, "coins")}>{busy && operationKind === "coins" ? "Quitando Coins…" : coinsUncertain ? "Comprobar la misma retirada" : "Confirmar y quitar Coins"}</button>
+              </div>
+            </div> : <button disabled={busy || (uncertain && !coinsUncertain) || (!coinsUncertain && !coinsValid)}>{busy && operationKind === "coins" ? "Añadiendo Coins…" : coinsUncertain ? "Comprobar y reintentar los mismos Coins" : removingCoins ? "Revisar retirada" : "Añadir Coins"}</button>}
           </form>
           <div className={styles.coinsHistoryColumn}>
             <section className={styles.coinsHistory} aria-labelledby="admin-purchase-coins-title">
@@ -279,7 +316,7 @@ export default function ClientBalancesPanel() {
                   </div>}
               </>}
             </section>
-            <section className={styles.coinsHistory} aria-labelledby="admin-manual-coins-title"><h3 id="admin-manual-coins-title">Historial de Coins añadidos</h3><p className={styles.muted}>Ajustes manuales desde administración. Las compras aparecen en el historial superior.</p>{!detail.coins_history?.length ? <p className={styles.muted}>Aún no hay adiciones desde este apartado.</p> : <div className={styles.history}>{detail.coins_history.map(h => <article key={h.operation_id}><strong>+{formatCoins(h.amount)} Coins · {formatCoins(h.before_balance)} → {formatCoins(h.after_balance)}</strong><p>{h.reason}</p><time dateTime={h.created_at}>{new Date(h.created_at).toLocaleString("es-ES")}</time></article>)}</div>}</section>
+            <section className={styles.coinsHistory} aria-labelledby="admin-manual-coins-title"><h3 id="admin-manual-coins-title">Historial de ajustes de Coins</h3><p className={styles.muted}>Ajustes manuales desde administración. Las compras aparecen en el historial superior.</p>{!detail.coins_history?.length ? <p className={styles.muted}>Aún no hay ajustes desde este apartado.</p> : <div className={styles.history}>{detail.coins_history.map(h => <article key={h.operation_id}><strong>{h.amount > 0 ? "+" : ""}{formatCoins(h.amount)} Coins · {formatCoins(h.before_balance)} → {formatCoins(h.after_balance)}</strong><p>{h.reason}</p><time dateTime={h.created_at}>{new Date(h.created_at).toLocaleString("es-ES")}</time></article>)}</div>}</section>
           </div>
         </section>
         <h3>Giros por nivel</h3><div className={styles.cards}>{detail.spins.map(s => <article key={s.level}><span>Nivel {s.level}{s.level === 4 ? " · Especial" : s.level === 5 ? " · Diamante" : ""}</span><strong>{s.available}</strong><span>Disponibles ahora · {s.count} pendientes en total</span></article>)}</div>

@@ -86,6 +86,31 @@ function invalidateAuthUsersCache() {
   authUsersCache = null;
 }
 
+function phoneSearchDigits(q: string) {
+  return /^[+\d\s().-]+$/.test(q) ? q.replace(/\D/g, "") : "";
+}
+
+function matchesPhone(client: any, digits: string) {
+  const normalized = normalizePhoneDigits(digits);
+  return [client.telefono, client.telefono_normalizado].some(value => {
+    const raw = String(value || "").replace(/\D/g, "");
+    return raw.includes(digits) || (normalized && authPhoneKey(raw).includes(normalized));
+  });
+}
+
+async function loadPhoneClients(admin: any, digits: string) {
+  const rows: any[] = [];
+  const chunk = 500;
+  for (let from = 0; ; from += chunk) {
+    const { data, error } = await admin.rpc("tc_admin_client_web_phone_search", {
+      p_digits: digits, p_normalized: normalizePhoneDigits(digits),
+    }).select(CLIENT_SELECT).order("created_at", { ascending: false }).order("id").range(from, from + chunk - 1);
+    if (error) throw error;
+    rows.push(...(data || []));
+    if ((data || []).length < chunk) return rows;
+  }
+}
+
 async function loadClients(admin: any) {
   const rows: any[] = [];
   const chunk = 500;
@@ -315,9 +340,23 @@ export async function GET(req: Request) {
       gate.admin.from("crm_clientes").select("id", { count: "exact", head: true }),
     ]);
     if (clientCountResult.error) throw clientCountResult.error;
-    const clients = accessFilter === "web"
-      ? await loadWebClients(gate.admin, authUsers, workerAuthUserIds)
-      : await loadClients(gate.admin);
+    const phoneDigits = phoneSearchDigits(q);
+    // Search CRM rows directly, including clients who have never created Auth.
+    // The usual web-account subset is still needed for the unfiltered counters.
+    let phoneTotalsAvailable = true;
+    const clients = phoneDigits
+      ? Array.from(new Map((await Promise.all([
+          loadPhoneClients(gate.admin, phoneDigits),
+          loadWebClients(gate.admin, authUsers, workerAuthUserIds).catch(() => {
+            // A failure in the global counters must not hide a matching CRM record.
+            phoneTotalsAvailable = false;
+            return [];
+          }),
+        ])).flat().map(client => [String(client.id), client])).values())
+          .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")))
+      : accessFilter === "web"
+        ? await loadWebClients(gate.admin, authUsers, workerAuthUserIds)
+        : await loadClients(gate.admin);
     const allClientCount = Math.max(0, Number(clientCountResult.count || clients.length));
     const authById = new Map(authUsers.map((user) => [user.id, user]));
     const authByClientId = new Map<string, AuthSummary>();
@@ -362,7 +401,7 @@ export async function GET(req: Request) {
       if (accountFilter === "blocked" && (!hasWeb || !blocked)) return false;
       if (q) {
         const haystack = [fullName(client), client.email, client.telefono, auth?.email].map((v) => String(v || "").toLowerCase()).join(" ");
-        if (!haystack.includes(q)) return false;
+        if (!haystack.includes(q) && !(phoneDigits && matchesPhone(client, phoneDigits))) return false;
       }
       return true;
     });
@@ -465,12 +504,12 @@ export async function GET(req: Request) {
       ok: true,
       rows,
       pagination: { page: safePage, page_size: pageSize, total, total_pages: totalPages },
-      totals: {
+      totals: phoneTotalsAvailable ? {
         web: linked.filter(({ auth }) => Boolean(auth)).length,
         active: linked.filter(({ auth }) => Boolean(auth) && !isBlocked(auth)).length,
         blocked: linked.filter(({ auth }) => Boolean(auth) && isBlocked(auth)).length,
         without_access: Math.max(0, allClientCount - linked.filter(({ auth }) => Boolean(auth)).length),
-      },
+      } : null,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error: any) {
     console.error("[client-web:get]", { code: error?.code, message: error?.message, details: error?.details, hint: error?.hint });
