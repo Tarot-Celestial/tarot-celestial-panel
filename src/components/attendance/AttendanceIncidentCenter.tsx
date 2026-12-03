@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity, AlertTriangle, CheckCircle2, Clock3, History, Plus, RefreshCw,
+  Activity, AlertTriangle, CheckCircle2, Clock3, Headphones, History, Plus, RefreshCw,
   Search, ShieldCheck, SlidersHorizontal, UserRound, Wrench, X
 } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 import styles from "./AttendanceIncidentCenter.module.css";
+import WelldoneIncidentCenter from "./WelldoneIncidentCenter";
 
 type Mode = "manager" | "readonly" | "admin";
 
@@ -120,6 +121,8 @@ export default function AttendanceIncidentCenter({
   const [month, setMonth] = useState(externalMonth || monthNow());
   const [data, setData] = useState<Payload | null>(null);
   const [query, setQuery] = useState("");
+  const [showWelldone, setShowWelldone] = useState(false);
+  const welldoneButton = useRef<HTMLButtonElement>(null);
   const [status, setStatus] = useState("all");
   const [selectedWorker, setSelectedWorker] = useState(workerId || "");
   const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
@@ -184,6 +187,13 @@ export default function AttendanceIncidentCenter({
     finally { setBusy(false); }
   };
 
+  if (mode === "manager" && showWelldone) {
+    return <WelldoneIncidentCenter initialMonth={month} onBack={() => {
+      setShowWelldone(false);
+      requestAnimationFrame(() => welldoneButton.current?.focus());
+    }} />;
+  }
+
   if (!data && busy) return <section className={styles.shell}><div className={styles.loading}><RefreshCw size={18} /> Cargando centro de incidencias…</div></section>;
   if (readonly && data?.settings?.show_in_invoice === false) return null;
 
@@ -197,6 +207,9 @@ export default function AttendanceIncidentCenter({
       </div>
       <div className={styles.heroActions}>
         {adminMode && <button className={styles.secondary} onClick={() => setDialog("settings")}><SlidersHorizontal size={16} /> Configuración</button>}
+        {mode === "manager" && <button type="button" ref={welldoneButton} className={styles.secondary} onClick={() => setShowWelldone(true)}>
+          <Headphones size={16} aria-hidden /> Incidencia Welldone
+        </button>}
         {!adminMode && <button className={styles.primary} onClick={() => setDialog("create")}><Plus size={17} /> Nueva incidencia</button>}
         <button className={styles.secondary} onClick={() => void reload()} disabled={busy}><RefreshCw size={16} /> Actualizar</button>
       </div>
