@@ -43,6 +43,8 @@ const NAV_TONES: Record<string, NavTone> = {
   rendimiento: { rgb: "110, 168, 255" },
   habituales: { rgb: "192, 132, 252" },
   whatsapp: { rgb: "37, 211, 102" },
+  instagram: { rgb: "232, 117, 179" },
+  facebook: { rgb: "98, 163, 255" },
 };
 
 function navTone(key: string, notificationAlert: boolean) {
@@ -92,7 +94,7 @@ export default function CentralSidebar<T extends string = string>({ items, activ
             const expanded = hasChildren && (openGroups[key] ?? childActive);
             const notificationAlert = key === "notificaciones" && typeof item.badge === "number" && item.badge > 0;
             const tone = navTone(key, notificationAlert);
-            const toneStyle = { "--nav-rgb": notificationAlert ? tone.rgb : "var(--rank-rgb)" } as CSSProperties;
+            const toneStyle = { "--nav-rgb": tone.rgb } as CSSProperties;
             return (
               <div key={item.key} className={hasChildren ? styles.navGroup : undefined}>
                 <div className={styles.navRow}>
@@ -114,8 +116,8 @@ export default function CentralSidebar<T extends string = string>({ items, activ
                   aria-current={active ? "page" : undefined}
                 >
                   <div className={styles.navContent}>
-                    <div className={`tc-chip ${styles.iconHud}`}>
-                      <Icon size={17} strokeWidth={2.1} />
+                    <div className={styles.iconHud} aria-hidden="true">
+                      <Icon size={21} strokeWidth={1.7} />
                     </div>
                     <div className={styles.labelWrap}>
                       <div className="tc-sidebtn-main">{item.label}</div>
