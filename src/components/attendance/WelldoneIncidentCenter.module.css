@@ -1,0 +1,211 @@
+.grid {
+  display: grid;
+  grid-template-columns: minmax(270px, 340px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.entry h3,
+.report h3 {
+  margin: 0 0 6px;
+}
+
+.fields,
+.interval {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.selectField {
+  display: grid;
+  gap: 6px;
+}
+
+.interval {
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, .09);
+  border-radius: 12px;
+}
+
+.interval p {
+  color: #dec789;
+  font-weight: 700;
+}
+
+.center input,
+.center select,
+.center textarea {
+  box-sizing: border-box;
+  min-width: 0;
+  color-scheme: dark;
+}
+
+.center :is(input, select, textarea, button, [tabindex="0"]):focus-visible {
+  outline: 2px solid #e8c773;
+  outline-offset: 2px;
+}
+
+.center button:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+.minuteFields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.estimate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.estimate strong {
+  color: #f0d27b;
+  font-size: 15px;
+}
+
+.entry,
+.report {
+  min-width: 0;
+}
+
+.reportHead,
+.reportActions {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.reportHead {
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.reportHead h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reportActions label {
+  display: grid;
+  gap: 5px;
+  color: #bab1c1;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.reportActions input {
+  min-height: 40px;
+  padding: 6px 9px;
+  border: 1px solid rgba(255, 255, 255, .15);
+  border-radius: 12px;
+  background: #100d18;
+  color: #f7f2fb;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 14px;
+}
+
+.stats div {
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, .09);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .025);
+}
+
+.stats dt {
+  color: #b7adbf;
+  font-size: 11px;
+}
+
+.stats dd {
+  margin: 6px 0 0;
+  color: #f7f2fb;
+  font-weight: 800;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+
+.stats div:last-child dd {
+  color: #f0d27b;
+}
+
+.tableWrap {
+  overflow: auto;
+  border: 1px solid rgba(255, 255, 255, .09);
+  border-radius: 12px;
+}
+
+.table {
+  width: 100%;
+  min-width: 570px;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.table :is(th, td) {
+  padding: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, .08);
+  vertical-align: top;
+  font-size: 12px;
+}
+
+.table tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+
+.table thead th {
+  color: #c9bece;
+  background: #191322;
+}
+
+.table tbody th {
+  min-width: 125px;
+  font-weight: 400;
+}
+
+.table tr > :nth-child(n+3) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.table time,
+.table small {
+  display: block;
+  margin-top: 3px;
+  color: #b7adbf;
+  font-size: 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1200px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 570px) {
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .reportActions button {
+    justify-content: center;
+  }
+}
