@@ -22,7 +22,7 @@ function fixture(hiddenKeys=[],extraItems=[]){
   return {render,setUnreadTotal:count=>unreadTotal=count,get tree(){return tree;},navigation,get preferencesWrites(){return preferencesWrites;},button:key=>tree.root.findAllByType('button').find(x=>x.props['data-companion-nav']===key),close:()=>act(()=>tree.unmount())};
 }
 
-test('navigation keeps distinct icon colours and named sections without legacy chip styling',()=>{
+test('navigation has named sections',()=>{
   const f=fixture();try{
     f.render(0);
     const nav=f.tree.root.findByType('nav');
@@ -30,12 +30,18 @@ test('navigation keeps distinct icon colours and named sections without legacy c
     const sections=nav.findAllByType('section');
     assert.deepEqual(sections.map(section=>section.findByType('h2').children.join('')),['MI TURNO','CLIENTAS Y SEGUIMIENTO']);
     for(const section of sections)assert.equal(section.props['aria-labelledby'],section.findByType('h2').props.id);
+    for(const key of ['central','captacion','whatsapp','instagram','facebook'])assert.doesNotMatch(f.button(key).props.className,/tc-sidebtn/);
+  }finally{f.close();}
+});
+
+test('navigation keeps distinct icon colours without legacy chip styling',()=>{
+  const f=fixture();try{
+    f.render(0);
     const colours=['central','captacion','whatsapp','instagram','facebook'].map(key=>{
       const button=f.button(key),icon=button.findByType('svg');
       assert.equal(icon.props.size,21);
       assert.equal(icon.parent.props['aria-hidden'],'true');
       assert.doesNotMatch(icon.parent.props.className,/tc-chip/);
-      assert.doesNotMatch(button.props.className,/tc-sidebtn/);
       assert.doesNotMatch(button.props.style['--nav-rgb'],/var\(/);
       return button.props.style['--nav-rgb'];
     });
