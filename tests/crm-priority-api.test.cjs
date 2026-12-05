@@ -15,6 +15,7 @@ function load(file, imports) {
   return exports;
 }
 const helper = load('src/lib/server/crm-client-priority.ts', { 'node:crypto': require('node:crypto') });
+const referralCodes = load('src/lib/client-referrals.ts', {});
 const filters = { tagIds: [id(50)], search: '', phoneCandidates: [], country: '', webFilter: 'todos', rank: '' };
 function fixture(options = {}) {
   const calls = [], reads = [];
@@ -49,7 +50,7 @@ function fixture(options = {}) {
       let projection = '*';
       const query = {
         select(value) { projection = value; return query; },
-        order() { return query; }, lte() { return query; }, or() { return query; },
+        order() { return query; }, range() { return query; }, lte() { return query; }, or() { return query; },
         eq(key, value) { predicates.push(row => row[key] === value); return query; },
         ilike(key, value) { predicates.push(row => String(row[key]).toLowerCase() === value.toLowerCase()); return query; },
         in(key, values) { predicates.push(row => values.includes(row[key])); return query; },
@@ -72,7 +73,7 @@ function fixture(options = {}) {
   });
   const route = load('src/app/api/crm/clientes/buscar/route.ts', {
     'next/server': next, '@/lib/server/central-workspace-access': access,
-    '@/lib/server/crm-client-priority': helper,
+    '@/lib/server/crm-client-priority': helper, '@/lib/client-referrals': referralCodes,
     '@/lib/server/client-ranks': { calcClientRank: () => 'plata', loadRolling30ClientTotals: async () => new Map() },
     '@/lib/server/client-rank-effective': { normalizeClientRank: value => value },
   });
@@ -115,6 +116,27 @@ test('tagged results keep the global purchase order across 120-client pages and 
   assert.deepEqual(rpcCalls[1][2].p_after, {
     cliente_id: id(381), gasto_total: 1881, compras: 31, ultima_actividad_at: '2026-11-12T10:00:00+00:00',
   });
+});
+
+test('staff code search is exact and searches across directory filters', async () => {
+  const f = fixture({ clients: [
+    { id: id(40), nombre: 'Titular', numero_cliente: 789, origen: 'manual' },
+    { id: id(41), nombre: 'Otro cliente', numero_cliente: 7890, origen: 'manual' },
+    { id: id(42), nombre: 'Otra marca', numero_cliente: 790, origen: 'tarot_orion' },
+  ] });
+  const result = await f.get('codigo_referido=Cliente%20789&etiqueta=otra&pais=Chile&telefono=600123123&rango=oro&web_filter=registrados');
+  assert.equal(result.status, 200);
+  const found = await result.json();
+  assert.deepEqual(found.clientes.map(row => [row.id, row.codigo_referido]), [[id(40), 'cliente789']]);
+  assert.equal(found.has_more, false);
+  assert.equal(f.calls.some(call => call[0] === 'rpc'), false);
+  assert.deepEqual((await (await f.get('codigo_referido=cliente790')).json()).clientes, []);
+  assert.deepEqual((await (await f.get('codigo_referido=cliente999')).json()).clientes, []);
+  for (const invalid of ['789', 'cliente0', 'cliente2147483648', 'cliente7x9']) {
+    assert.equal((await f.get('codigo_referido=' + invalid)).status, 400);
+  }
+  assert.equal((await f.get('codigo_referido=cliente789', null)).status, 401);
+  assert.equal((await fixture({ worker: { role: 'tarotista' } }).get('codigo_referido=cliente789')).status, 403);
 });
 
 test('priority cursor is bound to the complete filter context', async () => {

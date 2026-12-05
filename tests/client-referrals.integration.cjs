@@ -55,8 +55,20 @@ before(async()=>{
   await eligible(160,161);
   await claim(160,originalReward,id(9998));
   await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261124144159_referral_reward_bundles.sql'),'utf8'));
+  await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261205144552_crm_client_referral_number.sql'),'utf8'));
 });
 after(async()=>{await db?.close();});
+
+test('CRM referral numbers backfill existing clients and stay unique on new records and updates', async () => {
+  const before = await scalar('select numero_cliente v from crm_clientes where id=$1', [id(160)]);
+  const other = await scalar('select numero_cliente v from crm_clientes where id=$1', [id(161)]);
+  assert.deepEqual([before, other].sort(), [1, 2]);
+  const newClient = await client(901);
+  assert.equal(await scalar('select numero_cliente v from crm_clientes where id=$1', [newClient]), 3);
+  assert.equal(await scalar('update crm_clientes set nombre=$2 where id=$1 returning numero_cliente v', [id(160), 'Nombre actualizado']), before);
+  await assert.rejects(db.query('insert into crm_clientes(id,numero_cliente) values($1,3)', [id(902)]), { code: '428C9' });
+  await assert.rejects(db.query('insert into crm_clientes(id,numero_cliente) overriding system value values($1,3)', [id(902)]), { code: '23505', constraint: 'crm_clientes_numero_cliente_key' });
+});
 
 test('browser roles have no grants and all referral tables enforce RLS',async()=>{
   const rows=(await db.query(`select relname,relrowsecurity,has_table_privilege('authenticated',oid,'SELECT') client_read,has_table_privilege('authenticated',oid,'INSERT') client_write from pg_class where relname in('client_referral_rewards','client_referral_reward_events','client_referral_claims','client_referrals') order by relname`)).rows;

@@ -1,5 +1,5 @@
 import { clientFromRequest } from "@/lib/server/auth-cliente";
-import { requireReferralUuid, ReferralInputError } from "@/lib/client-referrals";
+import { formatReferralCode, requireReferralUuid, ReferralInputError } from "@/lib/client-referrals";
 import { loadReferralState, referralFailure, referralReply } from "@/lib/server/client-referrals";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,7 +9,8 @@ export async function GET(req: Request) {
     const gate = await clientFromRequest(req);
     if (!gate.uid) return referralReply({ ok: false, error: "NO_AUTH" }, 401);
     if (!gate.cliente) return referralReply({ ok: false, error: "Tu cuenta todavía no está vinculada a una ficha. Contacta con tu central." }, 404);
-    return referralReply({ ok: true, ...await loadReferralState(gate.admin, gate.cliente.id) });
+    const state = await loadReferralState(gate.admin, gate.cliente.id);
+    return referralReply({ ok: true, ...state, codigo_referido: formatReferralCode(gate.cliente.numero_cliente) });
   } catch (error) { return referralFailure(error); }
 }
 export async function POST(req: Request) {

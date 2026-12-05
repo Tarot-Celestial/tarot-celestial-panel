@@ -31,6 +31,7 @@ async function mount(mode) {
     '@/lib/supabase-browser': { supabaseBrowser: () => sb },
     '@/components/ui/KpiCard': { default: blank },
     '@/components/crm/RegistrarLlamadaModal': { default: blank }, '@/components/crm/ClienteSidebar': { default: blank },
+    '@/components/crm/ClientReferralsPanel': { default: blank, CRMReferralProgress: blank, useCRMReferrals: () => ({ data: null }) },
     '@/components/crm/ClienteTimeline': { default: blank }, '@/components/crm/PayPalCrmPaymentModal': { default: blank },
     '@/components/crm/PurchaseBenefitReceipt': { default: blank },
     '@/components/global/BrandSwitcher': { getActiveBrand: () => 'celestial' },
@@ -67,8 +68,30 @@ for (const mode of ['admin', 'central']) test(`${mode} displays purchase priorit
   assert.match(h.allText(), /Sin compras confirmadas/);
   assert.match(h.allText(), /Última actividad: 15\/11\/2026, 10:15/);
   const cells = h.tree.root.findAllByType('tr')[1].findAllByType('td');
-  assert.deepEqual(cells.slice(6, 8).map(text), ['4', '20']);
+  assert.deepEqual(cells.slice(7, 9).map(text), ['4', '20']);
   assert.deepEqual(h.names(), ['Compradora', 'Contactada']);
+  await h.close();
+});
+
+test('code input follows the phone field and submits an exact lookup independently of the visible tag', async () => {
+  const h = await mount('central');
+  await h.selectTag('Noviembre 2026');
+  const input = h.tree.root.findByProps({ placeholder: 'cliente789' });
+  assert.equal(text(input.parent), 'Código de referido');
+  const searchFields = h.tree.root.findAllByType('input');
+  assert.equal(searchFields[searchFields.indexOf(input) - 1].props.placeholder, '600123123');
+  h.rows = [{ ...buyer, codigo_referido: 'cliente789' }];
+  await renderer.act(async () => { input.props.onChange({ target: { value: 'Cliente 789' } }); });
+  await renderer.act(async () => { await h.button('Buscar código').props.onClick(); });
+  const url = new URL(h.requests.filter(request => request.startsWith('/api/crm/clientes/buscar')).at(-1), 'https://fixture.invalid');
+  assert.equal(url.searchParams.get('codigo_referido'), 'Cliente 789');
+  assert.equal(url.searchParams.has('etiqueta'), false);
+  assert.deepEqual(h.tree.root.findAllByType('th').slice(2, 5).map(text), ['País', 'Código de referido', 'Etiquetas']);
+  const result = h.tree.root.findAllByType('tr')[1];
+  assert.equal(text(result.findAllByType('td')[3]), 'cliente789');
+  assert.ok(result.findAllByType('button').some(button => text(button) === 'Ver ficha'));
+  await renderer.act(async () => { h.button('Limpiar filtros').props.onClick(); });
+  assert.equal(input.props.value, '');
   await h.close();
 });
 

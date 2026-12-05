@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { formatReferralCode, parseReferralCode } from "@/lib/client-referrals";
 import { calcClientRank, loadRolling30ClientTotals } from "@/lib/server/client-ranks";
 import { normalizeClientRank } from "@/lib/server/client-rank-effective";
 import { centralWorkspaceIdentity, centralWorkspaceAccessFailure } from "@/lib/server/central-workspace-access";
@@ -40,16 +41,23 @@ export async function GET(req: Request) {
     const { db: admin } = await centralWorkspaceIdentity(req);
 
     const { searchParams } = new URL(req.url);
-    const q = String(searchParams.get("q") || "").trim();
-    const telefono = String(searchParams.get("telefono") || "").trim();
-    const telefonoDigits = normalizeSpanishPhone(telefono);
-    const pais = String(searchParams.get("pais") || "").trim();
-    const etiqueta = String(searchParams.get("etiqueta") || searchParams.get("tag") || "").trim().toLowerCase();
-    const rango = String(searchParams.get("rango") || "").trim().toLowerCase();
-    const webFilter = String(searchParams.get("web_filter") || "todos").trim().toLowerCase();
+    const referralCode = searchParams.get("codigo_referido")?.trim() || "";
+    const referralNumber = referralCode ? parseReferralCode(referralCode) : null;
+    if (referralCode && referralNumber === null) {
+      return json({ ok: false, error: "Escribe un código como cliente789." }, 400);
+    }
+
+    // An exact referral code searches the whole staff directory for this brand.
+    const directoryFilter = (key: string) => referralNumber === null ? searchParams.get(key)?.trim() || "" : "";
+    const q = directoryFilter("q");
+    const telefonoDigits = normalizeSpanishPhone(directoryFilter("telefono"));
+    const pais = directoryFilter("pais");
+    const etiqueta = (directoryFilter("etiqueta") || directoryFilter("tag")).toLowerCase();
+    const rango = directoryFilter("rango").toLowerCase();
+    const webFilter = (directoryFilter("web_filter") || "todos").toLowerCase();
 
     const pageSize = 120;
-    const cursor = searchParams.get("cursor") || "";
+    const cursor = directoryFilter("cursor");
     if (cursor && (etiqueta ? !cursor.startsWith("cp1.") : !UUID.test(cursor))) {
       return json({ ok: false, error: "PAGINA_INVALIDA" }, 400);
     }
@@ -93,7 +101,9 @@ export async function GET(req: Request) {
       let query = admin.from("crm_clientes").select(CRM_LIST_FIELDS)
         .order("id", { ascending: true }).range(0, pageSize);
       if (cursor) query = query.gt("id", cursor);
-      if (phoneCandidates.length) {
+      if (referralNumber !== null) {
+        query = query.eq("numero_cliente", referralNumber);
+      } else if (phoneCandidates.length) {
         query = query.or(phoneCandidates.flatMap(candidate => [
           `telefono_normalizado.eq.${candidate}`, `telefono.eq.${candidate}`,
         ]).join(","));
@@ -179,6 +189,7 @@ export async function GET(req: Request) {
         const effectiveRank = override?.assigned_rank || automaticRank;
         return {
           ...c,
+          codigo_referido: formatReferralCode(c.numero_cliente),
           etiquetas: byCliente.get(clientId) || [],
           // Compatibilidad: los listados existentes leen rango_actual.
           rango_actual: effectiveRank,

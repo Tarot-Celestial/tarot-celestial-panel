@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { ArrowRight, Check, CheckCircle2, ChevronRight, Clock3, Flame, Gift, RefreshCw, Users, X } from "lucide-react";
+import { ArrowRight, Check, CheckCircle2, ChevronRight, Clock3, Flame, Gift, MessageCircle, RefreshCw, Users, X } from "lucide-react";
 import { supabaseClienteBrowser } from "@/lib/supabase-browser";
+import { ACTIVE_CONSULTATION_LINES } from "@/lib/instagram-inbox";
 import { REFERRALS_CHANGED, referralRewardDescription, referralRewardItemDescription, referralRewardItems, type ReferralReward, type ReferralSummary, type ReferralSnapshot } from "@/lib/client-referrals";
 import { usePortalMotion } from "./CelestialPortal";
 import styles from "./ClientReferralRewards.module.css";
@@ -30,6 +31,20 @@ function readIntent(userId: string): Intent | null {
   } catch { return null; }
 }
 
+function referralWhatsAppUrl(code: string) {
+  const phones = ACTIVE_CONSULTATION_LINES.map(({ country, display, flag, market }) =>
+    `${flag} ${country}: ${market === "ES" ? "+34 " : ""}${display}`,
+  );
+  const message = [
+    "Hola 💜 Te recomiendo Tarot Celestial. Si es tu primera vez, puedes pedir una consulta telefónica gratis.",
+    "",
+    ...phones,
+    "",
+    `Cuando llames, di: «Vengo con el código ${code}».`,
+  ].join("\n");
+  return `https://wa.me/?text=${encodeURIComponent(message)}`;
+}
+
 function FireArt({ active }: { active: boolean }) {
   const id = useId().replace(/:/g, "");
   return <svg viewBox="0 0 80 100" fill="none" aria-hidden="true" focusable="false">
@@ -39,9 +54,14 @@ function FireArt({ active }: { active: boolean }) {
   </svg>;
 }
 
-/** A read-only view shared by the client dashboard and the selected CRM record. */
-export function ReferralProgress({ summary, rewards, claimMode = "consume", compact = false }: {
-  summary: ReferralSummary; rewards: ReferralReward[]; claimMode?: "consume" | "milestones"; compact?: boolean;
+/** Central reads progress; the client dashboard can also open a claim from an unlocked step. */
+export function ReferralProgress({ summary, rewards, claimMode = "consume", compact = false, onClaim, claimDisabled = false }: {
+  summary: ReferralSummary;
+  rewards: ReferralReward[];
+  claimMode?: "consume" | "milestones";
+  compact?: boolean;
+  onClaim?: (reward: ReferralReward) => void;
+  claimDisabled?: boolean;
 }) {
   const { running } = usePortalMotion();
   const eligible = claimMode === "milestones" ? summary.total : summary.available;
@@ -65,9 +85,15 @@ export function ReferralProgress({ summary, rewards, claimMode = "consume", comp
         {milestones.length ? [...milestones].reverse().map(value => {
           const unlocked = eligible >= value;
           const options = configured.filter(reward => reward.referrals_required === value);
+          const claimable = onClaim && unlocked ? options.filter(reward => reward.claimable) : [];
           return <div key={value} className={styles.milestone} data-unlocked={unlocked}>
             <span className={styles.milestoneIcon}>{unlocked ? <Check size={14} aria-hidden="true"/> : <Gift size={14} aria-hidden="true"/>}</span>
-            <div><strong>X{value} <small>{unlocked ? "Alcanzado" : `${value - eligible} para llegar`}</small></strong><span>{options.length === 1 ? options[0].title : `${options.length} premios para elegir`}</span></div>
+            <div className={styles.milestoneDetails}>
+              <strong>X{value} <small>{unlocked ? "Alcanzado" : `${value - eligible} para llegar`}</small></strong>
+              <span>{options.length === 1 ? options[0].title : `${options.length} premios para elegir`}</span>
+              {claimable.length === 1 && <button className={styles.milestoneAction} type="button" disabled={claimDisabled} aria-label={`Reclamar premio X${value}`} onClick={() => onClaim?.(claimable[0])}>Reclamar premio</button>}
+              {claimable.length > 1 && <Link className={styles.milestoneAction} href="/cliente/referidos#premios-referidos">Elegir premio</Link>}
+            </div>
           </div>;
         }) : <div className={styles.waiting}><Gift size={25} aria-hidden="true"/><strong>El próximo premio empieza contigo</strong><p>Tu central está preparando los premios. Aquí verás cada escalón cuando esté disponible.</p></div>}
       </div>
@@ -220,6 +246,7 @@ export default function ClientReferralRewards({ compact = false }: { compact?: b
     }
   };
 
+  const inviteUrl = state?.codigo_referido ? referralWhatsAppUrl(state.codigo_referido) : null;
   const rewards = state?.rewards.filter(reward => reward.enabled).sort((a, b) => a.referrals_required - b.referrals_required) || [];
   return <section className={styles.panel} data-compact={compact} aria-labelledby={titleId}>
     <div className={styles.header}><span className={styles.headerIcon}><Flame size={23} aria-hidden="true"/></span><div><p className={styles.eyebrow}>JUNTOS, MÁS LEJOS</p><h2 id={titleId}>{compact ? "Enciende tus premios" : "Mis referidos"}</h2></div><button className={styles.iconButton} type="button" onClick={() => void load()} disabled={loading || busy || !auth} aria-label="Actualizar referidos"><RefreshCw size={16} aria-hidden="true"/></button></div>
@@ -227,12 +254,18 @@ export default function ClientReferralRewards({ compact = false }: { compact?: b
     {error ? <div className={styles.error} role="alert"><p>{error}</p>{!review ? <button type="button" className={styles.textButton} onClick={() => void load()} disabled={loading || busy}>Reintentar</button> : null}</div> : null}
     {pending.current && !review && auth ? <div className={styles.pendingClaim} role="status"><p>Hay una reclamación pendiente de comprobar.</p><button type="button" className={styles.secondaryButton} onClick={() => { setReview(pending.current?.reward || null); setUncertain(true); }}>Comprobar mi premio</button></div> : null}
     {!auth && !loading ? <p className={styles.empty}>Inicia sesión para ver tu progreso. <Link href="/cliente/login?next=referidos">Entrar a mi panel</Link></p> : !state ? <div className={styles.loading} role="status"><Flame size={28} aria-hidden="true"/><span>{loading ? "Consultando tus referidos…" : "Tu progreso aparecerá cuando se complete la consulta."}</span></div> : <>
-      <ReferralProgress summary={state.summary} rewards={rewards} compact={compact}/>
+      {state.codigo_referido && <div className={styles.ownCode}><span>Tu código</span><strong>{state.codigo_referido}</strong></div>}
+      <ReferralProgress summary={state.summary} rewards={rewards} compact={compact} onClaim={compact ? openReview : undefined} claimDisabled={busy || loading || Boolean(error)}/>
+      <div className={styles.redeemInfo}>
+        <strong>Tú eliges cuándo canjear</strong>
+        <p>Reclama un premio disponible o sigue acumulando referidos para desbloquear el siguiente. Cada premio usa los referidos que indica.</p>
+      </div>
       <p className={styles.explainer}>Un referido se activa cuando tu central lo vincula a tu ficha y sus compras confirmadas suman <strong>más de 10 €</strong>.</p>
-      {compact ? <><Link href="/cliente/referidos" className={styles.primaryLink}>Ver mis premios <ArrowRight size={17} aria-hidden="true"/></Link><div className={styles.miniSummary}><span>{state.summary.pending} pendientes</span><span>{state.summary.claimed} usados</span></div></> : <>
+      {compact && <Link href="/cliente/referidos" className={styles.primaryLink}>Ver mis premios <ArrowRight size={17} aria-hidden="true"/></Link>}
+      {inviteUrl && <a className={styles.inviteLink} href={inviteUrl} target="_blank" rel="noopener noreferrer"><MessageCircle size={17} aria-hidden="true"/>Invitar por WhatsApp</a>}
+      {compact ? <div className={styles.miniSummary}><span>{state.summary.pending} pendientes</span><span>{state.summary.claimed} usados</span></div> : <>
         <div className={styles.summary} aria-label="Resumen de referidos"><div><span>Total</span><strong>{state.summary.total}</strong></div><div><span>Disponibles</span><strong>{state.summary.available}</strong></div><div><span>Pendientes</span><strong>{state.summary.pending}</strong></div><div><span>Reclamados</span><strong>{state.summary.claimed}</strong></div></div>
-        <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>TU PRÓXIMA RECOMPENSA</span><h3>Elige cómo celebrarlo</h3></div><Gift size={25} aria-hidden="true"/></div>
-        <p className={styles.explainer}>Al reclamar, se usan los referidos indicados en el premio. Para conseguir otro, necesitarás nuevos referidos disponibles.</p>
+        <div id="premios-referidos" className={styles.sectionHeading}><div><span className={styles.eyebrow}>TU PRÓXIMA RECOMPENSA</span><h3>Elige cómo celebrarlo</h3></div><Gift size={25} aria-hidden="true"/></div>
         {rewards.length ? <div className={styles.rewardGrid}>{rewards.map(reward => <article key={reward.id} className={styles.rewardCard} data-ready={reward.claimable}>
           <div className={styles.rewardTop}><span className={styles.multiplier}>X{reward.referrals_required}</span><span className={styles.rewardState}>{reward.claimable ? "Disponible" : "Por desbloquear"}</span></div>
           <h4>{reward.title}</h4><RewardContents reward={reward}/>

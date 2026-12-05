@@ -14,6 +14,7 @@ const override = {
 };
 const compiled = new Map();
 function load(file, deps) {
+  if (file === 'src/app/api/crm/clientes/ficha/route.ts') deps = { ...deps, '@/lib/client-referrals': load('src/lib/client-referrals.ts', {}) };
   deps = { '@/lib/server/customer-benefits': { customerBenefitPolicy: async () => null }, '@/lib/customer-benefits': { customerBenefitLabels: () => [] }, ...deps };
   if (!compiled.has(file)) compiled.set(file, ts.transpileModule(
     fs.readFileSync(path.join(__dirname, '..', file), 'utf8'),
@@ -61,7 +62,7 @@ function fixture(route, options = {}) {
   const now = new Date().toISOString(), calls = [], reads = [];
   const tables = {
     workers: [{ id: workerId, user_id: userId, role: options.role || 'central', is_active: true, display_name: 'Test central' }],
-    crm_clientes: [{ id: clientId, nombre: 'Synthetic client', telefono: null, rango_actual: 'plata', rango_gasto_mes_anterior: 112, rango_compras_mes_anterior: 8, minutos_free_pendientes: 17, minutos_normales_pendientes: 29 }],
+    crm_clientes: [{ id: clientId, numero_cliente: 789, nombre: 'Synthetic client', telefono: null, rango_actual: 'plata', rango_gasto_mes_anterior: 112, rango_compras_mes_anterior: 8, minutos_free_pendientes: 17, minutos_normales_pendientes: 29 }],
     crm_client_capture_assignments: [{ client_id: clientId, responsible_worker_id: options.unassigned ? id(99) : workerId }],
     crm_cliente_pagos: Array.from({ length: 4 }, (_, i) => ({ id: id(20 + i), cliente_id: clientId, source_rendimiento_id: id(30 + i), importe: 14, estado: 'completed', created_at: now })),
     rendimiento_llamadas: Array.from({ length: 4 }, (_, i) => ({ id: id(30 + i), cliente_id: clientId, importe: 14, cliente_compra_minutos: true, fecha_hora: now, created_at: now })),
@@ -106,6 +107,7 @@ for (const route of routes) {
     assert.equal(response.status, 200); assert.match(response.headers.get('cache-control'), /no-store/);
     assert.equal(h.mod.fetchCache, 'force-no-store'); assert.equal(h.mod.revalidate, 0);
     const c = body.cliente || body.client, r = body.rank;
+    if (route[0] === 'ficha') assert.equal(c.codigo_referido, 'cliente789');
     assert.equal(c.minutos_free_pendientes, 17); assert.equal(c.minutos_normales_pendientes, 29);
     assert.equal(r ? r.spent_30d : c.rango_gasto_30d ?? c.rango_gasto_mes_anterior, 56);
     assert.equal(r ? r.purchases_30d : c.rango_compras_30d ?? c.rango_compras_mes_anterior, 4);

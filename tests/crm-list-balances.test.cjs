@@ -11,10 +11,12 @@ const deferred = () => { let resolve; const promise = new Promise(done => { reso
 const response = body => ({ ok: true, status: 200, text: async () => JSON.stringify(body) });
 const text = node => typeof node === 'string' || typeof node === 'number' ? String(node) : (node?.children || []).map(text).join('');
 const row = (tree, name = first.nombre) => tree.root.findAllByType('tr').find(item => item.findAllByType('td').length && text(item.findAllByType('td')[0]) === name);
-const minutes = (tree, name) => row(tree, name).findAllByType('td').slice(6, 8).map(text);
+const minutes = (tree, name) => row(tree, name).findAllByType('td').slice(7, 9).map(text);
 const compile = file => ts.transpileModule(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText;
 const component = compile('src/components/crm/CRMClientesPanel.tsx');
 const searchRoute = compile('src/app/api/crm/clientes/buscar/route.ts');
+const referralCodes = {};
+vm.runInNewContext(compile('src/lib/client-referrals.ts'), { exports: referralCodes });
 const priorityHelper = {};
 vm.runInNewContext(compile('src/lib/server/crm-client-priority.ts'), {
   exports: priorityHelper, require: name => name === 'node:crypto' ? require('node:crypto') : undefined, Buffer,
@@ -49,7 +51,7 @@ function apiFixture(role = 'central') {
     },
     '@/lib/server/client-ranks': { calcClientRank: () => 'plata', loadRolling30ClientTotals: async () => new Map(rows.map(r => [r.id, { total: 120, compras: 2 }])) },
     '@/lib/server/client-rank-effective': { normalizeClientRank: x => x || null },
-    '@/lib/server/crm-client-priority': priorityHelper,
+    '@/lib/server/crm-client-priority': priorityHelper, '@/lib/client-referrals': referralCodes,
   };
   const exports = {};
   vm.runInNewContext(searchRoute, { exports, require: x => deps[x], Response, URL, console, process: { env: { NEXT_PUBLIC_SUPABASE_URL: 'https://fixture.invalid', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'fixture', SUPABASE_SERVICE_ROLE_KEY: 'fixture' } } });
@@ -99,6 +101,7 @@ async function mount(mode = 'central', initial = first) {
     '@/lib/supabase-browser': { supabaseBrowser: () => sb },
     '@/components/ui/KpiCard': { default: blank },
     '@/components/crm/RegistrarLlamadaModal': { default: props => { h.success = props.onSuccess; return null; } },
+    '@/components/crm/ClientReferralsPanel': { default: blank, CRMReferralProgress: blank, useCRMReferrals: () => ({ data: null }) },
     '@/components/crm/ClienteSidebar': { default: blank }, '@/components/crm/ClienteTimeline': { default: blank },
     '@/components/crm/PayPalCrmPaymentModal': { default: blank }, '@/components/crm/PurchaseBenefitReceipt': { default: blank },
     '@/components/global/BrandSwitcher': { getActiveBrand: () => 'celestial' },

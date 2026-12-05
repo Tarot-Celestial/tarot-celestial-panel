@@ -1,4 +1,19 @@
 export const REFERRALS_CHANGED = "tc-client-referrals-changed";
+
+const MAX_CLIENT_NUMBER = 2_147_483_647;
+
+export function parseReferralCode(value: string): number | null {
+  const match = /^cliente\s*([0-9]{1,10})$/i.exec(value.trim());
+  if (!match) return null;
+  const number = Number(match[1]);
+  return number > 0 && number <= MAX_CLIENT_NUMBER ? number : null;
+}
+
+export function formatReferralCode(value: unknown): string | null {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 && value <= MAX_CLIENT_NUMBER
+    ? `cliente${value}`
+    : null;
+}
 export type ReferralRewardType = "free_minutes" | "normal_minutes" | "coins" | "oracle" | "roulette" | "rank";
 export type ReferralRewardItem = {
   reward_type: ReferralRewardType;
@@ -13,10 +28,10 @@ export type ReferralReward = ReferralRewardContents & {
   claimable?: boolean; unavailable_reason?: string | null;
 };
 export type ReferralSummary = { total: number; available: number; claimed: number; pending: number; oracle_credits?: number };
-export type ReferralRecord = { id: string; referred_id?: string; name: string; status: "available" | "claimed" | "pending"; created_at: string; claimed_at: string | null; reward_title: string | null; paid_total?: number };
+export type ReferralRecord = { id: string; referred_id?: string; name: string; status: "available" | "claimed" | "pending"; created_at: string; claimed_at: string | null; reward_title: string | null; paid_total?: number; reward_referrals_required?: number | null };
 export type ReferralClaim = { id: string; reward_title: string; reward_description: string; created_at: string };
 export type ReferralState = { summary: ReferralSummary; rewards: ReferralReward[]; referrals: ReferralRecord[]; claims: ReferralClaim[]; qualification: "purchases_over_10"; claim_mode: "consume" };
-export type ReferralSnapshot = ReferralState;
+export type ReferralSnapshot = ReferralState & { codigo_referido: string | null };
 
 export function referralRewardItems(reward: ReferralRewardContents): ReferralRewardItem[] {
   return reward.reward_items ?? [reward];

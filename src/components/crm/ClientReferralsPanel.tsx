@@ -10,6 +10,7 @@ import styles from "./ClientReferralsPanel.module.css";
 type Candidate = { id: string; nombre?: string | null; apellido?: string | null; telefono?: string | null; email?: string | null };
 const fullName = (client: Candidate) => [client.nombre, client.apellido].filter(Boolean).join(" ") || "Cliente sin nombre";
 const dateLabel = (value: string) => Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" }) : "—";
+const confirmedPurchasesFormat = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", minimumFractionDigits: 2 });
 async function authHeaders() {
   const token = (await supabaseBrowser().auth.getSession()).data.session?.access_token;
   if (!token) throw new Error("Tu sesión ha caducado. Vuelve a iniciar sesión.");
@@ -116,6 +117,33 @@ export default function ClientReferralsPanel({ clientId, clientName, state }: { 
     </form>}
     {(error || state.error) && <p className={styles.error} role="alert">{error || state.error}</p>}
     {message && <p className={styles.success} role="status"><Check size={16} aria-hidden="true" />{message}</p>}
-    {!state.data && state.loading ? <p className={styles.hint} role="status">Consultando referidos…</p> : state.data && !state.data.referrals.length ? <p className={styles.empty}>Todavía no hay referidos vinculados a esta ficha.</p> : <div className={styles.referralList}>{state.data?.referrals.map(referral => <article className={styles.referral} key={referral.id}><span className={styles.person}>{referral.name.slice(0, 1).toLocaleUpperCase("es-ES") || "C"}</span><div className={styles.referralCopy}><strong>{referral.name}</strong><small>{dateLabel(referral.created_at)}{referral.status === "claimed" && referral.reward_title ? ` · ${referral.reward_title}` : ""}</small>{referral.status === "pending" && <small>Pendiente de superar 10 € en compras</small>}</div><span className={styles.status} data-status={referral.status}>{referral.status === "claimed" ? <><CheckCircle2 size={13} aria-hidden="true" />Reclamado</> : referral.status === "available" ? <><Check size={13} aria-hidden="true" />Disponible</> : <><Clock3 size={13} aria-hidden="true" />Pendiente</>}</span></article>)}</div>}
+    {!state.data && state.loading && <p className={styles.hint} role="status">Consultando referidos…</p>}
+    {state.data?.referrals.length === 0 && <p className={styles.empty}>Todavía no hay referidos vinculados a esta ficha.</p>}
+    {!!state.data?.referrals.length && (
+      <div className={styles.referralList}>
+        {state.data.referrals.map(referral => {
+          const claimed = referral.status === "claimed";
+          const pending = referral.status === "pending";
+          const StatusIcon = pending ? Clock3 : CheckCircle2;
+          const claimedTier = referral.reward_referrals_required;
+          return (
+            <article className={styles.referral} key={referral.id}>
+              <span className={styles.person}>{referral.name.slice(0, 1).toLocaleUpperCase("es-ES") || "C"}</span>
+              <div className={styles.referralCopy}>
+                <strong>{referral.name}</strong>
+                {typeof referral.paid_total === "number" && Number.isFinite(referral.paid_total) && (
+                  <small>{confirmedPurchasesFormat.format(referral.paid_total)} en compras confirmadas</small>
+                )}
+                <small>{dateLabel(referral.created_at)}{claimed && referral.reward_title ? " · " + referral.reward_title : ""}</small>
+              </div>
+              <span className={styles.status} data-status={referral.status}>
+                <StatusIcon size={15} aria-hidden="true" />
+                {pending ? "Pendiente" : claimed ? (claimedTier ? "Canjeado en X" + claimedTier : "Canjeado") : "Requisito cumplido"}
+              </span>
+            </article>
+          );
+        })}
+      </div>
+    )}
   </section>;
 }
