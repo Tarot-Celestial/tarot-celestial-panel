@@ -15,6 +15,31 @@ test('reward configuration rejects coercion, unsafe quantities and permanent ran
  assert.equal(shared.parseReferralReward({...valid,reward_type:'rank',rank_key:'oro',rank_days:7}).amount,1);
 });
 
+test('one X1 can grant minutes, different roulettes, Oracle and Coins together', () => {
+ const common = { title: 'Bienvenida', referrals_required: 1, enabled: true };
+ const items = [
+   { reward_type: 'free_minutes', amount: 15 },
+   { reward_type: 'roulette', amount: 1, roulette_level: 1 },
+   { reward_type: 'roulette', amount: 2, roulette_level: 4 },
+   { reward_type: 'oracle', amount: 1 },
+   { reward_type: 'coins', amount: 50 },
+ ];
+ const parsed = shared.parseReferralReward({ ...common, reward_items: items, reward_type: 'coins', amount: 9999 });
+ assert.equal(parsed.reward_type, 'free_minutes');
+ assert.equal(parsed.amount, 15);
+ assert.equal(parsed.referrals_required, 1);
+ assert.equal(parsed.reward_items.length, 5);
+ assert.equal(shared.referralRewardDescription(parsed), '15 minutos FREE + 1 giro · Nivel 1 + 2 giros · Especial + 1 tirada de Oráculo + 50 Coins');
+
+ const rank = { reward_type: 'rank', rank_key: 'oro', rank_days: 7 };
+ for (const invalid of [null, [], [null], [...items, items[3]], [...items, items[1]], [rank, { ...rank, rank_key: 'diamante' }], [items[0], { reward_type: 'coins', amount: '25' }]]) {
+   assert.throws(() => shared.parseReferralReward({ ...common, reward_items: invalid }));
+ }
+ const legacy = shared.parseReferralReward({ ...common, ...items[0] });
+ assert.equal('reward_items' in legacy, false);
+ assert.equal(shared.referralRewardDescription({ ...legacy, reward_items: null }), '15 minutos FREE');
+});
+
 test('customer claim always uses verified client and identity, never ids supplied in request',async()=>{
  let gate={uid:id(1),cliente:{id:id(2)},admin:{rpc:async(name,args)=>{calls.push({name,args});return {data:{id:id(4)},error:null};}}},calls=[];
  const route=load('src/app/api/cliente/referidos/route.ts',{'@/lib/server/auth-cliente':{clientFromRequest:async()=>gate},'@/lib/client-referrals':shared,'@/lib/server/client-referrals':server()});
@@ -42,6 +67,14 @@ test('admin catalog writes bind actor and preserve version checks',async()=>{
  assert.equal((await post(body)).status,403);allowed=true;
  assert.equal((await post({...body,reward:{...body.reward,id:id(9)}})).status,400);
  assert.equal((await post(body)).status,200);assert.equal(calls.length,1);assert.equal(calls[0].args.p_actor_worker_id,id(1));assert.equal(calls[0].args.p_actor_user_id,id(2));
+ const items = [{ reward_type:'free_minutes', amount:15 }, { reward_type:'coins', amount:70 }];
+ const bundle = { ...body, operation_id:id(5), reward:{ ...body.reward, referrals_required:1, reward_items:items } };
+ assert.equal((await post(bundle)).status,200);
+ assert.equal(calls.length,2);
+ assert.equal(calls[1].name,'tc_save_referral_reward');
+ assert.equal(calls[1].args.p_data.referrals_required,1);
+ assert.deepEqual(Array.from(calls[1].args.p_data.reward_items, item=>item.amount),[15,70]);
+ assert.equal(calls[1].args.p_data.reward_type,'free_minutes');
 });
 
 test('client state strips referred identities and spending and preserves claimed receipt',async()=>{
@@ -54,4 +87,32 @@ test('client state strips referred identities and spending and preserves claimed
  for(const r of data.referrals){assert.equal('referred_id' in r,false);assert.equal('paid_total' in r,false);}
  assert.equal(JSON.stringify(data).includes('17870000000'),false);assert.equal(data.qualification,'purchases_over_10');assert.equal(data.claim_mode,'consume');
  admin.rpc=()=>{const q=query(null);q.then=resolve=>Promise.resolve({data:null,error:Error('Connection failed')}).then(resolve);return q;};await assert.rejects(server().loadReferralState(admin,id(2)),/Connection failed/);
+});
+
+test('a rank inside a bundle blocks the whole claim and history uses the saved bundle', async () => {
+ const reward = shared.parseReferralReward({ title: 'Consulta y rango', referrals_required: 1, enabled: true,
+   reward_items: [{ reward_type: 'free_minutes', amount: 15 }, { reward_type: 'rank', rank_key: 'oro', rank_days: 7 }] });
+ const snapshot = { ...reward, reward_items: [{ reward_type: 'coins', amount: 25 }, { reward_type: 'oracle', amount: 2 }] };
+ const referrals = [{ id: id(11), referred_id: id(21), status: 'available', created_at: '2026-11-23T00:00:00Z' }];
+ function query(data) {
+   const q = { then: resolve => Promise.resolve({ data, error: null }).then(resolve) };
+   for (const key of ['select', 'order', 'range', 'eq', 'or', 'limit', 'in']) q[key] = () => q;
+   return q;
+ }
+ const tables = { client_referral_rewards: [reward], client_referral_claims: [{ id: id(31), reward_snapshot: snapshot }], crm_clientes: [], client_rank_overrides: [] };
+ let effective = 'diamante';
+ const admin = {
+   rpc(name) {
+     if (name === 'tc_client_referral_status') return query(referrals);
+     assert.equal(name, 'tc_client_rank_state');
+     return query({ effective });
+   },
+   from(name) { assert.ok(name in tables); return query(tables[name]); }
+ };
+ const state = await server().loadReferralState(admin, id(2));
+ assert.equal(state.rewards[0].claimable, false);
+ assert.match(state.rewards[0].unavailable_reason, /rango/);
+ assert.equal(state.claims[0].reward_description, '25 Coins + 2 tiradas de Oráculo');
+ effective = 'bronce';
+ assert.equal((await server().loadReferralState(admin, id(2))).rewards[0].claimable, true);
 });

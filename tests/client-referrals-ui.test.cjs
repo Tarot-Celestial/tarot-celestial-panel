@@ -139,8 +139,32 @@ test('progress uses the configured thresholds, and an empty catalogue invents no
 
 test('Diamante roulette requirement appears both in the reward card and the review', async () => {
   const f = fixture(); f.state.rewards[0] = { ...reward, reward_type: 'roulette', roulette_level: 5, amount: 1 };
-  await f.mount(); assert.match(f.text(), /requieren ese rango/);
+  await f.mount(); assert.match(f.text(), /Necesitas rango Diamante/);
   await f.click('Reclamar premio');
   assert.match(text(f.getView().root.findByType('dialog')), /Necesitas rango Diamante/);
+  await f.unmount();
+});
+
+test('X1 shows every benefit together on the card and in one claim confirmation', async () => {
+  const f = fixture();
+  const items = [
+    { reward_type: 'free_minutes', amount: 15 },
+    { reward_type: 'roulette', roulette_level: 5, amount: 1 },
+    { reward_type: 'oracle', amount: 2 },
+    { reward_type: 'coins', amount: 50 },
+  ];
+  f.state.rewards = [{ ...reward, ...items[0], referrals_required: 1, reward_items: items }];
+  await f.mount();
+  const benefitList = () => f.getView().root.findAllByProps({ 'aria-label': 'Beneficios incluidos' });
+  assert.equal(benefitList().length, 1);
+  assert.equal(benefitList()[0].findAllByType('li').length, 4);
+  await f.click('Reclamar premio');
+  const dialog = text(f.getView().root.findByType('dialog'));
+  for (const label of ['15 minutos FREE', '1 giro', '2 tiradas de Oráculo', '50 Coins', 'Necesitas rango Diamante', 'Referidos que se usarán1']) {
+    assert.ok(dialog.includes(label), label);
+  }
+  await f.click('Confirmar premio');
+  assert.equal(f.posts.length, 1);
+  assert.equal(f.posts[0].reward_items, undefined);
   await f.unmount();
 });
