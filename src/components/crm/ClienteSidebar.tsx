@@ -96,6 +96,7 @@ export default function ClienteSidebar({
         <MiniMetric label="Deuda pendiente" value={eur(cliente?.deuda_pendiente)} />
         <MiniMetric label="Tiradas disponibles" value={oracleCredits == null ? "—" : Number(oracleCredits).toLocaleString("es-ES")} />
         <MiniMetric label="Referidos" value={referralCount == null ? "—" : Number(referralCount).toLocaleString("es-ES")} />
+        <MiniMetric label="Código de referido" value={cliente?.codigo_referido || "—"} />
       </div>
 
       <div style={{ display: "grid", gap: 8, marginTop: 12 }}>

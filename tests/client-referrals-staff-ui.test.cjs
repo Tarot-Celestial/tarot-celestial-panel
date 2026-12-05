@@ -196,9 +196,16 @@ test('CRM requires a deliberate link and displays real claimed state', async () 
       return response({ ok: true, clients: [{ id: 'client-b', nombre: 'Referido de prueba', telefono: '123' }] });
     },
   }).default;
-  const state = { loading: false, error: '', refresh: async () => { refreshes++; }, data: { summary: { total: 1, available: 0, claimed: 1, pending: 0 }, rewards: [], claims: [], qualification: 'purchases_over_10', claim_mode: 'consume', referrals: [{ id: 'link-existing', name: 'Anterior de prueba', status: 'claimed', created_at: '2026-11-20', claimed_at: '2026-11-21', reward_title: 'Premio guardado' }] } };
+  const state = { loading: false, error: '', refresh: async () => { refreshes++; }, data: { summary: { total: 3, available: 1, claimed: 1, pending: 1 }, rewards: [], claims: [], qualification: 'purchases_over_10', claim_mode: 'consume', referrals: [{ id: 'link-existing', name: 'Anterior de prueba', status: 'claimed', paid_total: 12, reward_referrals_required: 1, created_at: '2026-11-20', claimed_at: '2026-11-21', reward_title: 'Premio guardado' },
+    { id: 'referral-pending', name: 'Pendiente de prueba', status: 'pending', paid_total: 10, created_at: '2026-11-20' },
+    { id: 'referral-qualified', name: 'Juanita de prueba', status: 'available', paid_total: 10.01, created_at: '2026-11-20' },
+  ] } };
   await flush(() => { view = create(React.createElement(Component, { clientId: 'client-a', clientName: 'Titular de prueba', state })); });
-  assert.equal(view.root.findByProps({ 'data-status': 'claimed' }).children.map(text).join(''), 'Reclamado');
+  assert.equal(view.root.findByProps({ 'data-status': 'claimed' }).children.map(text).join(''), 'Canjeado en X1');
+  assert.equal(text(view.root.findByProps({ 'data-status': 'pending' })), 'Pendiente');
+  assert.equal(text(view.root.findByProps({ 'data-status': 'available' })), 'Requisito cumplido');
+  assert.match(text(view.toJSON()).replace(/\s/g, ' '), /10,00 € en compras confirmadas.*10,01 € en compras confirmadas/);
+  assert.match(text(view.toJSON()).replace(/\s/g, ' '), /12,00 € en compras confirmadas/);
   assert.equal(posts.length, 0);
   await flush(() => view.root.findAllByType('button').find(button => text(button).includes('Añadir referido')).props.onClick());
   await flush(() => view.root.findByType('input').props.onChange({ target: { value: 'Referido' } })); await env.debounce();

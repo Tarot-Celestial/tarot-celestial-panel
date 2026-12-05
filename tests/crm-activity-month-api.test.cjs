@@ -59,6 +59,7 @@ function fixture(options = {}) {
   });
   const imports = {
     'next/server': next, '@/lib/server/central-workspace-access': access,
+    '@/lib/client-referrals': load('src/lib/client-referrals.ts', {}),
     '@/lib/server/crm-client-priority': load('src/lib/server/crm-client-priority.ts', { 'node:crypto': require('node:crypto') }),
     '@/lib/server/client-ranks': { calcClientRank: () => 'plata', loadRolling30ClientTotals: async () => new Map() },
     '@/lib/server/client-rank-effective': { normalizeClientRank: value => value },

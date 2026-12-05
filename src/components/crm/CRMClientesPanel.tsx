@@ -307,6 +307,7 @@ export default function CRMClientesPanel({
   const [crmQuery, setCrmQuery] = useState("");
   const [crmTagFilter, setCrmTagFilter] = useState("");
   const [crmPhoneFilter, setCrmPhoneFilter] = useState("");
+  const [crmReferralCode, setCrmReferralCode] = useState("");
   const [crmCountryFilter, setCrmCountryFilter] = useState("");
   const [crmWebFilter, setCrmWebFilter] = useState<"todos" | "registrados" | "no_registrados" | "onboarding_pendiente">("todos");
   const [crmLoading, setCrmLoading] = useState(false);
@@ -946,13 +947,14 @@ export default function CRMClientesPanel({
 
   async function openRankClients(rank: "bronce" | "plata" | "oro" | "diamante") {
     setCrmRankFilter(rank);
+    setCrmReferralCode("");
 
     try {
       const basePath = mode === "central" ? "/panel-central" : "/admin";
       router.replace(`${basePath}?tab=crm&rango=${encodeURIComponent(rank)}`);
     } catch {}
 
-    await searchCRM(false, rank || "");
+    await searchCRM(false, rank, false, "");
 
     try {
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -970,7 +972,7 @@ export default function CRMClientesPanel({
     await searchCRM(false, "");
   }
 
-  async function searchCRM(silent = false, forcedRank: "" | "bronce" | "plata" | "oro" | "diamante" = crmRankFilter, append = false) {
+  async function searchCRM(silent = false, forcedRank: typeof crmRankFilter = crmRankFilter, append = false, referralCode = crmReferralCode.trim()) {
     if (append && crmNextCursor === null) return;
     const q = crmQuery.trim();
     const telefono = crmPhoneFilter.trim();
@@ -983,25 +985,32 @@ export default function CRMClientesPanel({
       setCrmLoading(!silent);
       if (!silent) {
         setCrmMsg("");
+        if (referralCode && !append) {
+          setCrmRows([]);
+          setCrmNextCursor(null);
+          setCrmPriorityTag("");
+        }
       }
 
       const token = await getTokenOrLogin();
       if (!token) return;
 
       let params = new URLSearchParams();
-      if (q) params.set("q", q);
-      if (telefono) params.set("telefono", telefono);
-      if (etiqueta) {
-        params.set("etiqueta", etiqueta);
-        params.set("tag", etiqueta);
-      }
-      if (pais) params.set("pais", pais);
-      if (crmWebFilter !== "todos") params.set("web_filter", crmWebFilter);
       params.set("marca", activeBrand);
-      if (forcedRank && ["bronce", "plata", "oro", "diamante"].includes(forcedRank)) {
-  params.set("rango", forcedRank);
-}
-      
+      if (referralCode) {
+        params.set("codigo_referido", referralCode);
+      } else {
+        if (q) params.set("q", q);
+        if (telefono) params.set("telefono", telefono);
+        if (etiqueta) {
+          params.set("etiqueta", etiqueta);
+          params.set("tag", etiqueta);
+        }
+        if (pais) params.set("pais", pais);
+        if (crmWebFilter !== "todos") params.set("web_filter", crmWebFilter);
+        if (forcedRank) params.set("rango", forcedRank);
+      }
+
       if (append) {
         params = new URLSearchParams(crmSearchQueryRef.current);
         params.set("cursor", String(crmNextCursor));
@@ -1025,7 +1034,8 @@ export default function CRMClientesPanel({
       setCrmPriorityTag(new URLSearchParams(querySnapshot).get("etiqueta") || "");
       const next = j.has_more && typeof j.next_cursor === "string" && j.next_cursor ? j.next_cursor : null;
       setCrmNextCursor(next);
-      setCrmMsg(`Resultados cargados: ${rows.length}${next !== null ? " · Hay más clientes; pulsa Cargar más clientes." : ""}`);
+      if (referralCode && !rows.length) setCrmMsg("No se encontró un cliente con ese código de referido.");
+      else setCrmMsg(`Resultados cargados: ${rows.length}${next !== null ? " · Hay más clientes; pulsa Cargar más clientes." : ""}`);
     } catch (e: any) {
       if (searchRequest !== crmSearchRequestSeq.current) return;
       // Preserve the last confirmed rows if a background read fails.
@@ -1037,7 +1047,7 @@ export default function CRMClientesPanel({
 
   useEffect(() => {
     crmSearchRefreshRef.current = () => {
-      if (crmRows.length > 0 || crmQuery.trim() || crmPhoneFilter.trim() || crmTagFilter.trim() || crmCountryFilter.trim()) {
+      if (crmRows.length > 0 || crmQuery.trim() || crmPhoneFilter.trim() || crmReferralCode.trim() || crmTagFilter.trim() || crmCountryFilter.trim()) {
         void searchCRM(true);
       }
     };
@@ -1191,6 +1201,7 @@ export default function CRMClientesPanel({
     setCrmQuery("");
     setCrmTagFilter("");
     setCrmPhoneFilter("");
+    setCrmReferralCode("");
     setCrmCountryFilter("");
     setCrmWebFilter("todos");
     setCrmRows([]);
@@ -2167,7 +2178,7 @@ export default function CRMClientesPanel({
           <div>
             <div className="tc-title">👥 CRM</div>
             <div className="tc-sub">
-              Busca clientes por nombre, teléfono, país o etiqueta y detecta quién ya usa la web
+              Busca clientes por nombre, teléfono, código de referido, país o etiqueta.
             </div>
           </div>
 
@@ -2195,6 +2206,18 @@ export default function CRMClientesPanel({
           <div>
             <div className="tc-sub">Teléfono</div>
             <input className="tc-input" value={crmPhoneFilter} onChange={(e) => setCrmPhoneFilter(e.target.value)} placeholder="600123123" style={{ width: "100%", marginTop: 6 }} onKeyDown={(e) => { if (e.key === "Enter") searchCRM(); }} />
+            <label style={{ display: "block", marginTop: 8 }}>
+              <span className="tc-sub">Código de referido</span>
+              <input
+                className="tc-input"
+                value={crmReferralCode}
+                onChange={(e) => setCrmReferralCode(e.target.value)}
+                placeholder="cliente789"
+                autoComplete="off"
+                style={{ width: "100%", marginTop: 6 }}
+                onKeyDown={(e) => { if (e.key === "Enter") void searchCRM(); }}
+              />
+            </label>
           </div>
 
           <div>
@@ -2238,12 +2261,12 @@ export default function CRMClientesPanel({
 
         <div className="tc-row" style={{ justifyContent: "flex-end", marginTop: 12 }}>
           <button className="tc-btn tc-btn-gold" onClick={() => searchCRM()} disabled={crmLoading}>
-            {crmLoading ? "Cargando…" : "Cargar CRM"}
+            {crmLoading ? "Cargando…" : crmReferralCode.trim() ? "Buscar código" : "Cargar CRM"}
           </button>
         </div>
 
         <div className="tc-hr" />
-        <div className="tc-sub">{crmMsg || " "}</div>
+        <div className="tc-sub" role="status">{crmMsg || " "}</div>
       </div>
 
       <div className="tc-card">
@@ -2993,7 +3016,7 @@ export default function CRMClientesPanel({
 
         <div className="tc-hr" />
 
-        {crmRankFilter ? (
+        {crmRankFilter && !crmReferralCode.trim() ? (
           <div className="tc-card" style={{ marginBottom: 12, padding: 14, borderRadius: 18, background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)" }}>
             <div className="tc-row" style={{ justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
               <div>
@@ -3012,6 +3035,7 @@ export default function CRMClientesPanel({
                 <th>Cliente</th>
                 <th>Teléfono</th>
                 <th>País</th>
+                <th>Código de referido</th>
                 <th>Etiquetas</th>
                 <th>Estado web</th>
                 <th>Rango</th>
@@ -3056,6 +3080,7 @@ export default function CRMClientesPanel({
                     </td>
                     <td>{r.telefono || "—"}</td>
                     <td>{r.pais || "—"}</td>
+                    <td>{r.codigo_referido || "—"}</td>
                     <td>{etiquetasTexto || "—"}</td>
                     <td>
                       <div style={{ display: "grid", gap: 6 }}>
@@ -3086,7 +3111,7 @@ export default function CRMClientesPanel({
 
               {crmRows.length === 0 && (
                 <tr>
-                  <td colSpan={10} className="tc-muted">Sin resultados.</td>
+                  <td colSpan={11} className="tc-muted">Sin resultados.</td>
                 </tr>
               )}
             </tbody>

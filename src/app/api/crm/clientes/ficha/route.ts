@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { formatReferralCode } from "@/lib/client-referrals";
 import { customerBenefitPolicy } from "@/lib/server/customer-benefits";
 import { customerBenefitLabels } from "@/lib/customer-benefits";
 import { loadCanonicalClientRank } from "@/lib/server/client-rank-effective";
@@ -102,6 +103,7 @@ export async function GET(req: Request) {
 
     const cliente = {
       ...data,
+      codigo_referido: formatReferralCode(data.numero_cliente),
       free_passes: passResult.error ? null : passResult.data,
       benefit_labels: policy?.activated_at ? customerBenefitLabels(policy, effectiveRank.effective) : null,
       benefit_policy_version: policy?.version || null,

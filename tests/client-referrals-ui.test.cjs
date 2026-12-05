@@ -20,8 +20,9 @@ function load(file, mocks = {}, globals = {}) {
   return exports;
 }
 const definitions = load('src/lib/client-referrals.ts');
+const consultationLines = load('src/lib/instagram-inbox.ts');
 const reward = { id: id(10), title: 'Premio de prueba', referrals_required: 3, reward_type: 'coins', amount: 100, roulette_level: null, rank_key: null, rank_days: null, enabled: true, version: 2, claimable: true };
-const initial = () => ({ ok: true, summary: { total: 4, available: 3, pending: 1, claimed: 0 }, rewards: [{ ...reward }], referrals: [{ id: id(20), name: 'Ana', status: 'available', created_at: '2026-11-22T10:00:00Z', claimed_at: null, reward_title: null }], claims: [], qualification: 'purchases_over_10', claim_mode: 'consume' });
+const initial = () => ({ ok: true, codigo_referido: 'cliente347', summary: { total: 4, available: 3, pending: 1, claimed: 0 }, rewards: [{ ...reward }], referrals: [{ id: id(20), name: 'Ana', status: 'available', created_at: '2026-11-22T10:00:00Z', claimed_at: null, reward_title: null }], claims: [], qualification: 'purchases_over_10', claim_mode: 'consume' });
 const response = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 
 function fixture() {
@@ -50,6 +51,7 @@ function fixture() {
     'next/link': { default: props => React.createElement('a', props, props.children) },
     './CelestialPortal': { usePortalMotion: () => ({ running: false }) },
     '@/lib/client-referrals': definitions,
+    '@/lib/instagram-inbox': consultationLines,
     '@/lib/supabase-browser': { supabaseClienteBrowser: () => ({ auth: {
       getSession: async () => ({ data: { session: { user: { id: f.user }, access_token: 'token-' + f.user } } }),
       onAuthStateChange(callback) { listener = callback; return { data: { subscription: { unsubscribe() {} } } }; },
@@ -58,7 +60,7 @@ function fixture() {
   return Object.assign(f, {
     posts, storage, component,
     getView() { return view; },
-    async mount() { await flush(() => { view = create(React.createElement(component.default), { createNodeMock: element => element.type === 'dialog' ? { showModal() {}, close() {} } : null }); }); await flush(); },
+    async mount(props) { await flush(() => { view = create(React.createElement(component.default, props), { createNodeMock: element => element.type === 'dialog' ? { showModal() {}, close() {} } : null }); }); await flush(); },
     button(label) { return view.root.findAllByType('button').find(button => text(button).includes(label)); },
     async click(label) { const button = this.button(label); assert.ok(button, 'Expected button: ' + label); await flush(() => button.props.onClick()); },
     async switchAccount(user) { f.user = user; await flush(() => listener('SIGNED_IN', { user: { id: user }, access_token: 'token-' + user })); },
@@ -67,10 +69,73 @@ function fixture() {
   });
 }
 
+test('the dashboard shows the owner code and prefills a WhatsApp invitation for the customer to share', async () => {
+  const f = fixture();
+  await f.mount({ compact: true });
+  assert.match(f.text(), /Enciende tus premios.*Tu código.*cliente347.*referidos disponibles/);
+  const links = f.getView().root.findAllByType('a');
+  const viewRewardsIndex = links.findIndex(link => text(link).trim() === 'Ver mis premios');
+  const inviteIndex = links.findIndex(link => text(link).trim() === 'Invitar por WhatsApp');
+  assert.equal(inviteIndex, viewRewardsIndex + 1);
+  const invite = new URL(links[inviteIndex].props.href);
+  assert.equal(invite.origin, 'https://wa.me');
+  assert.equal(invite.pathname, '/');
+  const message = invite.searchParams.get('text');
+  for (const phrase of [
+    'consulta telefónica gratis',
+    'Puerto Rico: +1 787 945 0710',
+    'Estados Unidos: +1 786 539 4750',
+    'España: +34 93 050 25 86',
+    'Vengo con el código cliente347',
+  ]) assert.ok(message.includes(phrase), phrase);
+  assert.equal(f.posts.length, 0);
+  await f.unmount();
+});
+
+test('X1 unlocks with one available referral and an X1 claim from three drops the meter to X2', async () => {
+  const f = fixture();
+  f.state.rewards = Array.from({ length: 5 }, (_, i) => ({
+    ...reward, id: id(50 + i), title: 'Premio X' + (i + 1), referrals_required: i + 1, claimable: false,
+  }));
+  function available(count) {
+    f.state.summary.available = count;
+    f.state.rewards.forEach(item => { item.claimable = item.referrals_required <= count; });
+  }
+  available(0);
+  await f.mount({ compact: true });
+  const meter = () => f.getView().root.findByProps({ role: 'progressbar' });
+  const actions = () => f.getView().root.findAllByType('button').filter(node => node.props['aria-label']?.startsWith('Reclamar premio X'));
+  const refresh = () => flush(() => f.getView().root.findByProps({ 'aria-label': 'Actualizar referidos' }).props.onClick());
+  assert.equal(meter().props['aria-valuenow'], 0);
+  assert.equal(actions().length, 0);
+  available(1);
+  await refresh();
+  assert.equal(meter().props['aria-valuenow'], 1);
+  assert.deepEqual(actions().map(node => node.props['aria-label']), ['Reclamar premio X1']);
+  available(3);
+  await refresh();
+  assert.equal(meter().props['aria-valuenow'], 3);
+  await flush(() => actions().find(node => node.props['aria-label'] === 'Reclamar premio X1').props.onClick());
+  assert.equal(f.posts.length, 0);
+  assert.match(text(f.getView().root.findByType('dialog')), /Referidos que se usarán1/);
+  f.post = async () => {
+    available(2);
+    f.state.summary.claimed = 1;
+    return response({ ok: true, receipt: { referrals_used: 1 } });
+  };
+  await f.click('Confirmar premio');
+  assert.equal(f.posts.length, 1);
+  assert.equal(f.posts[0].reward_id, id(50));
+  assert.equal(meter().props['aria-valuenow'], 2);
+  assert.match(f.text(), /Te falta 1 referido para X3/);
+  assert.deepEqual(actions().map(node => node.props['aria-label']), ['Reclamar premio X2', 'Reclamar premio X1']);
+  await f.unmount();
+});
+
 test('client reviews the exact reward and consumed referrals before posting; rapid confirmation posts once', async () => {
   const f = fixture(); await f.mount();
   assert.match(f.text(), /más de 10 €/);
-  assert.match(f.text(), /necesitarás nuevos referidos disponibles/);
+  assert.match(f.text(), /sigue acumulando referidos/);
   await f.click('Reclamar premio');
   assert.equal(f.posts.length, 0);
   const dialog = f.getView().root.findByType('dialog');
@@ -120,10 +185,10 @@ test('switching accounts immediately hides previous names, progress and pending 
   let resolve;
   f.get = () => new Promise(done => { resolve = done; });
   await f.switchAccount('owner-two');
-  assert.doesNotMatch(f.text(), /Ana/); assert.equal(f.getView().root.findAllByType('dialog').length, 0);
-  const clean = initial(); clean.referrals = []; clean.summary = { total: 0, available: 0, claimed: 0, pending: 0 };
+  assert.doesNotMatch(f.text(), /Ana|cliente347|Invitar por WhatsApp/); assert.equal(f.getView().root.findAllByType('dialog').length, 0);
+  const clean = initial(); clean.codigo_referido = 'cliente789'; clean.referrals = []; clean.summary = { total: 0, available: 0, claimed: 0, pending: 0 };
   await flush(() => resolve(response(clean)));
-  assert.doesNotMatch(f.text(), /Ana/); await f.unmount();
+  assert.doesNotMatch(f.text(), /Ana|cliente347/); assert.match(f.text(), /cliente789/); await f.unmount();
 });
 
 test('progress uses the configured thresholds, and an empty catalogue invents no rewards', async () => {

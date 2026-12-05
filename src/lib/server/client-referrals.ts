@@ -73,7 +73,19 @@ export async function loadReferralState(admin: any, clientId: string, staff = fa
     qualification: "purchases_over_10", claim_mode: "consume", summary,
     referrals: rows.map(r => {
       const claim = claimMap.get(r.claimed_by);
-      return { id: r.id, ...(staff ? { referred_id: r.referred_id, paid_total: Number(r.paid_total || 0) } : {}), name: names.get(r.referred_id) || "Cliente", status: r.status, created_at: r.created_at, claimed_at: claim?.created_at || null, reward_title: claim?.reward_snapshot?.title || null };
+      return {
+        id: r.id,
+        ...(staff ? {
+          referred_id: r.referred_id,
+          paid_total: Number(r.paid_total ?? 0),
+          reward_referrals_required: claim?.reward_snapshot?.referrals_required ?? null,
+        } : {}),
+        name: names.get(r.referred_id) || "Cliente",
+        status: r.status,
+        created_at: r.created_at,
+        claimed_at: claim?.created_at || null,
+        reward_title: claim?.reward_snapshot?.title || null,
+      };
     }),
     rewards: rewards.map(r => {
       const rankItem = referralRewardItems(r).find(item => item.reward_type === "rank");

@@ -40,6 +40,27 @@ test('one X1 can grant minutes, different roulettes, Oracle and Coins together',
  assert.equal(shared.referralRewardDescription({ ...legacy, reward_items: null }), '15 minutos FREE');
 });
 
+test('referral GET returns the verified account code and rejects unauthorized reads', async () => {
+ let gate = { uid: id(1), cliente: { id: id(2), numero_cliente: 347, telefono: '555123789' }, admin: {} };
+ const suite = server();
+ const requested = [];
+ suite.loadReferralState = async (_admin, clientId) => { requested.push(clientId); return { summary: { available: 2 } }; };
+ const route = load('src/app/api/cliente/referidos/route.ts', {
+   '@/lib/server/auth-cliente': { clientFromRequest: async () => gate },
+   '@/lib/client-referrals': shared,
+   '@/lib/server/client-referrals': suite,
+ });
+ const result = await route.GET({ url: 'https://fixture.invalid/referidos?cliente_id=' + id(999) });
+ assert.equal(result.status, 200);
+ assert.equal(result.body.codigo_referido, 'cliente347');
+ assert.equal(result.body.telefono, undefined);
+ assert.deepEqual(requested, [id(2)]);
+ assert.match(result.headers['Cache-Control'], /private.*no-store/);
+ gate = { uid: null, cliente: null };
+ assert.equal((await route.GET({})).status, 401);
+ assert.deepEqual(requested, [id(2)]);
+});
+
 test('customer claim always uses verified client and identity, never ids supplied in request',async()=>{
  let gate={uid:id(1),cliente:{id:id(2)},admin:{rpc:async(name,args)=>{calls.push({name,args});return {data:{id:id(4)},error:null};}}},calls=[];
  const route=load('src/app/api/cliente/referidos/route.ts',{'@/lib/server/auth-cliente':{clientFromRequest:async()=>gate},'@/lib/client-referrals':shared,'@/lib/server/client-referrals':server()});
@@ -81,11 +102,13 @@ test('client state strips referred identities and spending and preserves claimed
  const refs=[{id:id(11),referred_id:id(21),status:'available',created_at:'2026-11-22T00:00:00Z',paid_total:11},{id:id(12),referred_id:id(22),status:'claimed',created_at:'2026-11-21T00:00:00Z',paid_total:12,claimed_by:id(31)}];
  const reward={id:id(41),title:'Premio',referrals_required:1,reward_type:'coins',amount:50,enabled:true,version:1};
  function query(data){const q={select:()=>q,order:()=>q,range:()=>q,eq:()=>q,limit:()=>q,in:()=>q,then:resolve=>Promise.resolve({data,error:null}).then(resolve)};return q;}
- const admin={rpc:name=>{assert.equal(name,'tc_client_referral_status');return query(refs);},from:table=>query(table==='client_referral_rewards'?[reward]:table==='client_referral_claims'?[{id:id(31),reward_snapshot:reward,created_at:'2026-11-22T00:00:00Z'}]:[{id:id(21),nombre:'Michelle Apellido',apellido:'Privado'},{id:id(22),nombre:'+17870000000'}])};
+ const admin={rpc:name=>{if (name === 'get_cliente_oracle_balance') return query(0);assert.equal(name,'tc_client_referral_status');return query(refs);},from:table=>query(table==='client_referral_rewards'?[reward]:table==='client_referral_claims'?[{id:id(31),reward_snapshot:reward,created_at:'2026-11-22T00:00:00Z'}]:[{id:id(21),nombre:'Michelle Apellido',apellido:'Privado'},{id:id(22),nombre:'+17870000000'}])};
  const data=await server().loadReferralState(admin,id(2));
  assert.equal(data.summary.available,1);assert.equal(data.summary.claimed,1);assert.equal(data.referrals[0].name,'Michelle');assert.equal(data.referrals[1].name,'Cliente');assert.equal(data.referrals[1].reward_title,'Premio');assert.equal(data.rewards[0].claimable,true);
- for(const r of data.referrals){assert.equal('referred_id' in r,false);assert.equal('paid_total' in r,false);}
+ for(const r of data.referrals){assert.equal('referred_id' in r,false);assert.equal('paid_total' in r,false);assert.equal('reward_referrals_required' in r,false);}
  assert.equal(JSON.stringify(data).includes('17870000000'),false);assert.equal(data.qualification,'purchases_over_10');assert.equal(data.claim_mode,'consume');
+ const staff = await server().loadReferralState(admin, id(2), true);
+ assert.deepEqual(Array.from(staff.referrals, row => [row.paid_total, row.reward_referrals_required]), [[11, null], [12, 1]]);
  admin.rpc=()=>{const q=query(null);q.then=resolve=>Promise.resolve({data:null,error:Error('Connection failed')}).then(resolve);return q;};await assert.rejects(server().loadReferralState(admin,id(2)),/Connection failed/);
 });
 
