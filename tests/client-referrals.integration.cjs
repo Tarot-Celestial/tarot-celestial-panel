@@ -50,6 +50,11 @@ before(async()=>{
   // Exact dependency definitions inspected read-only in production. No real data.
   await db.exec(fs.readFileSync(path.join(__dirname,'fixtures/referral-production-dependencies.sql'),'utf8'));
   await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261122054306_client_referral_rewards.sql'),'utf8'));
+  // Seed a live-shaped catalog row before the upgrade. It has no benefit array.
+  const originalReward = await reward('free_minutes',15,{},id(9999));
+  await eligible(160,161);
+  await claim(160,originalReward,id(9998));
+  await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261124144159_referral_reward_bundles.sql'),'utf8'));
 });
 after(async()=>{await db?.close();});
 
@@ -173,4 +178,87 @@ test('service role can execute the complete catalog, link, status and claim cont
     assert.equal((await claim(140,r)).after_balance,13);
     assert.equal((await status(140))[0].status,'claimed');
   } finally {await db.exec('reset role');}
+});
+
+test('pre-upgrade rewards can still be claimed, and pre-upgrade receipts remain replayable', async () => {
+  const original = await row('select * from client_referral_rewards where id=$1',[id(9999)]);
+  assert.equal(original.reward_items,null);
+  assert.equal((await claim(160,original,id(9998))).after_balance,22);
+  assert.equal(await scalar('select minutos_free_pendientes v from crm_clientes where id=$1',[id(160)]),22);
+  await eligible(162,163);
+  const receipt = await claim(162,original);
+  assert.deepEqual(receipt.reward_items.map(item => [item.reward_type,item.amount]),[['free_minutes',15]]);
+  assert.equal(receipt.after_balance,22);
+});
+
+test('one X1 claim grants the whole bundle including different roulette levels; retries never duplicate credits', async () => {
+  await eligible(170,171);
+  const items = [
+    {reward_type:'free_minutes',amount:15},
+    {reward_type:'roulette',amount:2,roulette_level:1},
+    {reward_type:'oracle',amount:3},
+    {reward_type:'coins',amount:50},
+    {reward_type:'roulette',amount:1,roulette_level:4},
+  ];
+  const configured = await reward('free_minutes',15,{reward_items:items});
+  assert.equal(configured.reward_type,'free_minutes');
+  assert.equal(configured.reward_items.length,5);
+  const op = fresh();
+  const receipt = await claim(170,configured,op);
+  assert.equal(receipt.referrals_used,1);
+  assert.deepEqual(receipt.reward_items.map(x=>x.reward_type),items.map(x=>x.reward_type));
+  assert.equal(receipt.reward_items[0].after_balance,22);
+  assert.equal(receipt.reward_items[1].spin_ids.length,2);
+  assert.equal(receipt.reward_items[2].after_balance,3);
+  assert.equal(receipt.reward_items[3].after_balance,55);
+  assert.equal(receipt.reward_items[4].spin_ids.length,1);
+  assert.deepEqual((await claim(170,configured,op)).reward_items,receipt.reward_items);
+  await assert.rejects(claim(170,configured),/REFERRAL_NOT_ENOUGH/);
+  assert.equal((await status(170))[0].claimed_by,op);
+  assert.equal(await scalar('select minutos_free_pendientes v from crm_clientes where id=$1',[id(170)]),22);
+  assert.equal(await scalar('select puntos v from crm_clientes where id=$1',[id(170)]),55);
+  assert.equal(await scalar('select get_cliente_oracle_balance($1) v',[id(170)]),3);
+  const spins = (await db.query('select nivel,estado from cliente_ruleta_giros where cliente_id=$1 order by nivel',[id(170)])).rows;
+  assert.deepEqual(spins.map(x=>x.nivel),[1,1,4]);
+  assert.ok(spins.every(x=>x.estado==='pending'));
+  const saved = await row('select reward_snapshot,referral_ids,receipt from client_referral_claims where id=$1',[op]);
+  assert.equal(saved.referral_ids.length,1);
+  assert.deepEqual(saved.reward_snapshot.reward_items,configured.reward_items);
+  assert.deepEqual(saved.receipt.reward_items,receipt.reward_items);
+  assert.equal(await scalar("select count(*)::int v from crm_client_notes where cliente_id=$1 and event_type='referral_reward_claimed'",[id(170)]),1);
+  assert.equal(await scalar('select count(*)::int v from cliente_notificaciones where cliente_id=$1',[id(170)]),1);
+  assert.equal(await scalar('select count(*)::int v from crm_cliente_pagos where cliente_id=$1',[id(170)]),0);
+
+  await assert.rejects(reward('free_minutes',20,{},configured.id,configured.version),/REFERRAL_REWARD_CHANGED/);
+  const edited = await reward('coins',70,{reward_items:[{reward_type:'coins',amount:70}]},configured.id,configured.version);
+  assert.equal(edited.version,2);
+  assert.deepEqual((await claim(170,configured,op)).reward_items,receipt.reward_items);
+});
+
+test('the catalog rejects invalid secondary rewards and duplicate benefit limits', async () => {
+  const coins = {reward_type:'coins',amount:5};
+  const roulette = {reward_type:'roulette',amount:1,roulette_level:2};
+  const gold = {reward_type:'rank',amount:1,rank_key:'oro',rank_days:3};
+  for (const items of [null,[],{},[coins,coins],[roulette,roulette],[gold,{...gold,rank_key:'diamante'}],
+    [coins,{...roulette,roulette_level:6}],[coins,{reward_type:'oracle',amount:101}],
+    [coins,{...gold,rank_days:366}],[coins,{reward_type:'free_minutes',amount:10001}]]) {
+    await assert.rejects(reward('coins',5,{reward_items:items}),/REFERRAL_INVALID_REWARD/);
+  }
+});
+
+test('a conflict in the final rank rolls back preceding grants and leaves the X1 available', async () => {
+  await eligible(180,181);
+  await pay(180,1000);
+  await db.query('update crm_cliente_pagos set created_at=now() where cliente_id=$1',[id(180)]);
+  const configured = await reward('coins',40,{reward_items:[
+    {reward_type:'coins',amount:40},{reward_type:'roulette',roulette_level:2,amount:1},
+    {reward_type:'rank',rank_key:'oro',rank_days:7,amount:1},
+  ]});
+  const op = fresh();
+  await assert.rejects(claim(180,configured,op),/REFERRAL_RANK_CONFLICT/);
+  assert.equal((await status(180))[0].status,'available');
+  assert.equal(await scalar('select puntos v from crm_clientes where id=$1',[id(180)]),5);
+  assert.equal(await scalar('select count(*)::int v from cliente_puntos_historial where cliente_id=$1',[id(180)]),0);
+  assert.equal(await scalar('select count(*)::int v from cliente_ruleta_giros where cliente_id=$1',[id(180)]),0);
+  assert.equal(await scalar('select count(*)::int v from client_referral_claims where id=$1',[op]),0);
 });

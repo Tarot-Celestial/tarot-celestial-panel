@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ArrowRight, Check, CheckCircle2, ChevronRight, Clock3, Flame, Gift, RefreshCw, Users, X } from "lucide-react";
 import { supabaseClienteBrowser } from "@/lib/supabase-browser";
-import { REFERRALS_CHANGED, referralRewardDescription, type ReferralReward, type ReferralSummary, type ReferralSnapshot } from "@/lib/client-referrals";
+import { REFERRALS_CHANGED, referralRewardDescription, referralRewardItemDescription, referralRewardItems, type ReferralReward, type ReferralSummary, type ReferralSnapshot } from "@/lib/client-referrals";
 import { usePortalMotion } from "./CelestialPortal";
 import styles from "./ClientReferralRewards.module.css";
 
@@ -82,6 +82,20 @@ function notifyRewardsChanged() {
     const channel = new BroadcastChannel(REFERRALS_CHANGED);
     channel.postMessage({ changed: true }); channel.close();
   } catch { /* Focus and the periodic refresh also reconcile other tabs. */ }
+}
+
+function RewardContents({ reward }: { reward: ReferralReward }) {
+  const items = referralRewardItems(reward);
+  return <>
+    {items.length === 1 ? <p className={styles.rewardDescription}>{referralRewardItemDescription(items[0])}</p> :
+      <ul className={styles.bundleItems} aria-label="Beneficios incluidos">
+        {items.map(item => <li key={item.reward_type === "roulette" ? `roulette-${item.roulette_level}` : item.reward_type}>
+          <Check size={15} aria-hidden="true"/>{referralRewardItemDescription(item)}
+        </li>)}
+      </ul>}
+    {items.some(item => item.reward_type === "roulette" && item.roulette_level === 5) ?
+      <p className={styles.lockReason}>Los giros Diamante se guardan en tu cuenta. Necesitas rango Diamante para utilizarlos.</p> : null}
+  </>;
 }
 
 export default function ClientReferralRewards({ compact = false }: { compact?: boolean }) {
@@ -221,8 +235,7 @@ export default function ClientReferralRewards({ compact = false }: { compact?: b
         <p className={styles.explainer}>Al reclamar, se usan los referidos indicados en el premio. Para conseguir otro, necesitarás nuevos referidos disponibles.</p>
         {rewards.length ? <div className={styles.rewardGrid}>{rewards.map(reward => <article key={reward.id} className={styles.rewardCard} data-ready={reward.claimable}>
           <div className={styles.rewardTop}><span className={styles.multiplier}>X{reward.referrals_required}</span><span className={styles.rewardState}>{reward.claimable ? "Disponible" : "Por desbloquear"}</span></div>
-          <h4>{reward.title}</h4><p className={styles.rewardDescription}>{referralRewardDescription(reward)}</p>
-          {reward.reward_type === "roulette" && reward.roulette_level === 5 ? <p className={styles.lockReason}>Los giros Diamante se guardan en tu cuenta y requieren ese rango para usarlos.</p> : null}
+          <h4>{reward.title}</h4><RewardContents reward={reward}/>
           <span className={styles.cost}>{reward.referrals_required} {reward.referrals_required === 1 ? "referido disponible" : "referidos disponibles"}</span>
           <button type="button" className={styles.primaryButton} onClick={() => openReview(reward)} disabled={!reward.claimable || busy || Boolean(error) || loading}>Reclamar premio <ChevronRight size={16} aria-hidden="true"/></button>
           {!reward.claimable ? <small className={styles.lockReason}>{reward.unavailable_reason || `Necesitas ${Math.max(0, reward.referrals_required - state.summary.available)} referidos disponibles más.`}</small> : null}
@@ -244,8 +257,7 @@ function ClaimReview({ reward, busy, uncertain, error, onConfirm, onClose }: { r
   return <dialog ref={dialog} className={styles.dialog} aria-labelledby={title} onCancel={event => { if (busy) event.preventDefault(); else onClose(); }} onClose={onClose}>
     <button type="button" className={styles.closeButton} onClick={onClose} disabled={busy} aria-label="Cerrar revisión"><X size={20} aria-hidden="true"/></button>
     <span className={styles.dialogArt}><Gift size={32} aria-hidden="true"/></span><p className={styles.eyebrow}>{uncertain ? "COMPROBAR RECLAMACIÓN" : "TU PREMIO ESTÁ CERCA"}</p>
-    <h2 id={title}>{reward.title}</h2><p>{referralRewardDescription(reward)}</p>
-    {reward.reward_type === "roulette" && reward.roulette_level === 5 ? <p className={styles.explainer}>Los giros Diamante se guardarán en tu cuenta. Necesitas rango Diamante para utilizarlos.</p> : null}
+    <h2 id={title}>{reward.title}</h2><RewardContents reward={reward}/>
     <div className={styles.claimCost}><span>Referidos que se usarán</span><strong>{reward.referrals_required}</strong></div>
     <p className={styles.explainer}>{uncertain ? "Comprobaremos la misma solicitud para evitar concederte el premio dos veces." : "Estos referidos quedarán marcados como Reclamados. El premio se añadirá a tu cuenta al confirmar."}</p>
     {error ? <p className={styles.error} role="alert">{error}</p> : null}

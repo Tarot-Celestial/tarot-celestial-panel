@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdminClient, workerFromRequest } from "@/lib/server/auth-worker";
-import { ReferralInputError, referralRewardDescription, type ReferralReward, type ReferralState } from "@/lib/client-referrals";
+import { ReferralInputError, referralRewardDescription, referralRewardItems, type ReferralReward, type ReferralState } from "@/lib/client-referrals";
 
 export const referralReply = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store, max-age=0", Vary: "Authorization" } });
 export async function referralStaff(req: Request) {
@@ -9,7 +9,7 @@ export async function referralStaff(req: Request) {
   if (!["admin", "central"].includes(me.role) && !me.can_admin) return null;
   return { me, admin: getAdminClient(), authUserId: me.resolved_uid as string };
 }
-const rewardFields = "id,title,referrals_required,reward_type,amount,roulette_level,rank_key,rank_days,enabled,version";
+const rewardFields = "id,title,referrals_required,reward_type,amount,roulette_level,rank_key,rank_days,reward_items,enabled,version";
 export async function referralCatalog(admin: any, onlyEnabled = false): Promise<ReferralReward[]> {
   const rows: ReferralReward[] = [];
   for (let offset = 0; ; offset += 500) {
@@ -58,7 +58,7 @@ export async function loadReferralState(admin: any, clientId: string, staff = fa
   }
   const summary = { total: rows.length, available: rows.filter(r => r.status === "available").length, pending: rows.filter(r => r.status === "pending").length, claimed: rows.filter(r => r.status === "claimed").length, ...(staff ? { oracle_credits: Number(oracle.data || 0) } : {}) };
   let effectiveRank = "", rankOverride = false;
-  if (rewards.some(r => r.reward_type === "rank")) {
+  if (rewards.some(r => referralRewardItems(r).some(item => item.reward_type === "rank"))) {
     const [rank, overrides] = await Promise.all([
       admin.rpc("tc_client_rank_state", { p_cliente_id: clientId }),
       admin.from("client_rank_overrides").select("id").eq("client_id", clientId).eq("active", true).or(`ends_at.is.null,ends_at.gt.${new Date().toISOString()}`).limit(1),
@@ -76,7 +76,8 @@ export async function loadReferralState(admin: any, clientId: string, staff = fa
       return { id: r.id, ...(staff ? { referred_id: r.referred_id, paid_total: Number(r.paid_total || 0) } : {}), name: names.get(r.referred_id) || "Cliente", status: r.status, created_at: r.created_at, claimed_at: claim?.created_at || null, reward_title: claim?.reward_snapshot?.title || null };
     }),
     rewards: rewards.map(r => {
-      const rankBlocked = r.reward_type === "rank" && (rankOverride || (weight[effectiveRank] || 0) >= (weight[r.rank_key || ""] || 0));
+      const rankItem = referralRewardItems(r).find(item => item.reward_type === "rank");
+      const rankBlocked = rankItem && (rankOverride || (weight[effectiveRank] || 0) >= (weight[rankItem.rank_key || ""] || 0));
       return { ...r, claimable: summary.available >= r.referrals_required && !rankBlocked, unavailable_reason: rankBlocked ? "Ya tienes un rango igual o superior, o una asignación temporal que debemos conservar." : summary.available < r.referrals_required ? `Necesitas ${r.referrals_required - summary.available} referido(s) disponible(s) más.` : null };
     }),
     claims: (history.data || []).map((c: any) => ({ id: c.id, reward_title: c.reward_snapshot?.title || "Premio de referidos", reward_description: referralRewardDescription(c.reward_snapshot), created_at: c.created_at })),

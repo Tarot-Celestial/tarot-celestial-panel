@@ -111,6 +111,65 @@ test('catalog edit sends the read version and all saved reward parameters', asyn
   await f.unmount();
 });
 
+test('admin expands a legacy X1 into one four-benefit reward and can remove an individual benefit', async () => {
+  const f = adminFixture();
+  f.rewards.push({ id: 'x1', title: 'Bienvenida', referrals_required: 1, reward_type: 'free_minutes', amount: 15, roulette_level: null, rank_key: null, rank_days: null, enabled: true, version: 2 });
+  await f.mount();
+  const button = label => f.view.root.findAllByType('button').find(node => text(node).includes(label));
+  const benefit = index => f.view.root.findByProps({ role: 'group', 'aria-label': `Beneficio ${index}` });
+  const change = (input, value) => input.props.onChange({ target: { value } });
+  await flush(() => button('Bienvenida').props.onClick());
+  for (let i = 0; i < 3; i++) await flush(() => button('Añadir beneficio').props.onClick());
+  await flush(() => {
+    change(benefit(2).findByType('input'), '2');
+    change(benefit(2).findAllByType('select')[1], '4');
+    change(benefit(3).findByType('input'), '3');
+    change(benefit(4).findByType('input'), '50');
+  });
+  const preview = f.view.root.findByType('ul');
+  assert.deepEqual(preview.findAllByType('li').map(text), ['15 minutos FREE', '2 giros · Especial', '3 tiradas de Oráculo', '50 Coins']);
+  await f.save();
+  assert.equal(f.rewards.length, 1);
+  assert.equal(f.posts[0].expected_version, 2);
+  const saved = f.posts[0].reward;
+  assert.equal(saved.referrals_required, 1);
+  assert.deepEqual(saved.reward_items.map(item => [item.reward_type, item.amount, item.roulette_level]), [
+    ['free_minutes', 15, null], ['roulette', 2, 4], ['oracle', 3, null], ['coins', 50, null],
+  ]);
+  assert.match(text(button('Bienvenida')), /15 minutos FREE.*2 giros · Especial.*3 tiradas de Oráculo.*50 Coins/);
+  await flush(() => f.view.root.findByProps({ 'aria-label': 'Quitar beneficio 3' }).props.onClick());
+  assert.equal(benefit(3).findByType('input').props.value, '50');
+  await f.save();
+  assert.equal(f.posts[1].expected_version, 3);
+  assert.deepEqual(f.posts[1].reward.reward_items.map(item => item.reward_type), ['free_minutes', 'roulette', 'coins']);
+  await f.unmount();
+});
+
+test('editor offers different roulette levels in the same package and prevents duplicate levels or benefit types', async () => {
+  const f = adminFixture(); await f.mount();
+  const add = () => f.view.root.findAllByType('button').find(node => text(node) === 'Añadir beneficio').props.onClick();
+  const benefit = i => f.view.root.findByProps({ role: 'group', 'aria-label': `Beneficio ${i}` });
+  const changeType = (i, value) => benefit(i).findAllByType('select')[0].props.onChange({ target: { value } });
+  await flush(() => changeType(1, 'roulette'));
+  await flush(add);
+  await flush(() => changeType(2, 'roulette'));
+  const secondLevel = benefit(2).findAllByType('select')[1];
+  assert.equal(secondLevel.props.value, '2');
+  assert.equal(secondLevel.findByProps({ value: '1' }).props.disabled, true);
+  await flush(add);
+  const thirdType = benefit(3).findAllByType('select')[0];
+  assert.equal(thirdType.props.value, 'free_minutes');
+  assert.equal(benefit(2).findAllByType('select')[0].findByProps({ value: 'free_minutes' }).props.disabled, true);
+  for (let i = 3; i < 10; i++) await flush(add);
+  const rouletteLevels = f.view.root.findAllByType('select').filter(select => select.findAllByType('option').some(option => option.props.value === '5'));
+  assert.deepEqual(rouletteLevels.map(select => select.props.value), ['1', '2', '3', '4', '5']);
+  const addButton = f.view.root.findAllByType('button').find(node => text(node) === 'Añadir beneficio');
+  assert.equal(addButton.props.disabled, true);
+  await flush(() => f.view.root.findByProps({ 'aria-label': 'Quitar beneficio 10' }).props.onClick());
+  assert.equal(addButton.props.disabled, false);
+  await f.unmount();
+});
+
 test('CRM immediately hides another selected client snapshot while the next request is pending', async () => {
   const env = browser(); let view, resolveSecond;
   const module = load('src/components/crm/ClientReferralsPanel.tsx', { '@/lib/supabase-browser': session, '@/lib/client-referrals': shared, '@/components/cliente/ClientReferralRewards': { ReferralProgress: () => null } }, {

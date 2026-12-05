@@ -9,3 +9,17 @@
 @keyframes referralFlame{0%,100%{transform:scale(.94,1) rotate(-2deg)}50%{transform:scale(1.04,.97) rotate(2deg)}}
 @media(max-width:700px){.panel{padding:21px 17px;border-radius:19px}.panel h2{font-size:28px}.panel[data-compact=true]{padding:19px}.summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.historyColumns{grid-template-columns:1fr}.rewardGrid{grid-template-columns:1fr}.history li{flex-wrap:wrap}.ladder{gap:13px;grid-template-columns:55px minmax(0,1fr)}.sectionHeading h3{font-size:25px}.dialog{padding:25px 20px}.dialogActions{grid-template-columns:1fr}.dialogActions .primaryButton{grid-row:1}.countLine strong{font-size:38px}}
 @media(prefers-reduced-motion:reduce){.progressPanel .flame svg{animation:none!important}.meterFill,.flame{transition:none}}
+.bundleItems {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  flex: 1;
+  padding: 0;
+  margin: 4px 0 18px;
+  list-style: none;
+  color: #e9dcea;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.bundleItems li { display: flex; align-items: baseline; gap: 8px; }
+.bundleItems svg { flex: none; align-self: start; margin-top: 3px; color: #edc576; }
