@@ -73,38 +73,42 @@ async function addCoins(gate: Extract<Awaited<ReturnType<typeof requireAdmin>>, 
    return coinsUnconfirmed();
   }
   if(!data || typeof data!=="object" || data.operation_id!==operationId || data.cliente_id!==clientId || Number(data.amount)!==body.amount || data.before_balance==null || data.after_balance==null || !Number.isFinite(Number(data.before_balance)) || !Number.isFinite(Number(data.after_balance))) return coinsUnconfirmed();
+  if(data.movement_id === null || data.note_id === null) return reply({ok:false,code:"OPERATION_CONFLICT",error:"Este identificador corresponde a un ajuste interno."},409);
   return reply({ok:true,adjustment:data});
  } catch {return coinsUnconfirmed();}
 }
 
-async function removeCoins(gate: AdminGate, body: any) {
+async function adjustPrivateCoins(gate: AdminGate, body: any, direction: 1 | -1) {
  const {cliente_id, operation_id, amount, reason, expected_balance} = body;
  if(typeof cliente_id !== "string" || !uuid.test(cliente_id) || typeof operation_id !== "string" || !uuid.test(operation_id) ||
     !Number.isSafeInteger(amount) || amount < 1 || amount > 1_000_000 ||
-    !Number.isSafeInteger(expected_balance) || expected_balance < amount || expected_balance > 2147483647 ||
+    !Number.isSafeInteger(expected_balance) || expected_balance < 0 || expected_balance > 2147483647 ||
+    (direction === -1 && expected_balance < amount) ||
     typeof reason !== "string" || reason.trim().length < 3 || reason.trim().length > 500) {
   return reply({ok:false,code:"INVALID_COINS_ADJUSTMENT",error:"Indica una cantidad válida, el saldo revisado y un motivo de 3 a 500 caracteres."},400);
  }
  if(!uuid.test(gate.authUserId)) return reply({ok:false,code:"FORBIDDEN",error:"No se pudo verificar tu identidad de administración."},403);
  const operationId=operation_id.toLowerCase(), clientId=cliente_id.toLowerCase(), cleanReason=reason.trim();
- const unconfirmed=()=>reply({ok:false,code:"COINS_ADJUSTMENT_UNCONFIRMED",uncertain:true,error:"No se pudo confirmar la retirada. Reintenta la misma operación para evitar duplicados."},503);
+ const unconfirmed=()=>reply({ok:false,code:"COINS_ADJUSTMENT_UNCONFIRMED",uncertain:true,error:"No se pudo confirmar el ajuste. Reintenta la misma operación para evitar duplicados."},503);
+ const delta = direction * amount;
  try {
-  const {data,error}=await gate.admin.rpc("tc_admin_remove_coins",{
+  const {data,error}=await gate.admin.rpc("tc_admin_adjust_private_coins",{
    p_operation_id:operationId,p_cliente_id:clientId,p_actor_user_id:gate.authUserId,
-   p_amount:amount,p_reason:cleanReason,p_expected_balance:expected_balance,
+   p_delta:delta,p_reason:cleanReason,p_expected_balance:expected_balance,
   });
   if(error) {
    const code=String(error.message||"");
    if(code==="FORBIDDEN") return reply({ok:false,code,error:"Se requiere una cuenta de administración activa."},403);
    if(code==="CLIENT_NOT_FOUND") return reply({ok:false,code,error:"Cliente no encontrado."},404);
    if(code==="OPERATION_CONFLICT") return reply({ok:false,code,error:"El identificador corresponde a otra operación. Revisa el historial."},409);
-   if(code==="INSUFFICIENT_COINS" || code==="COIN_BALANCE_CHANGED") return reply({ok:false,code,error:"El saldo ha cambiado o es insuficiente. Actualiza los saldos y revisa de nuevo la retirada."},409);
+   if(code==="INSUFFICIENT_COINS" || code==="COIN_BALANCE_CHANGED") return reply({ok:false,code,error:"El saldo ha cambiado o es insuficiente. Actualiza los saldos y revisa de nuevo el ajuste."},409);
+   if(code==="COIN_BALANCE_LIMIT") return reply({ok:false,code,error:"La suma supera el saldo máximo admitido."},409);
    if(["INVALID_AMOUNT","INVALID_REASON","INVALID_ADJUSTMENT"].includes(code)) return reply({ok:false,code:"INVALID_COINS_ADJUSTMENT",error:"La cantidad o el motivo no son válidos."},400);
    return unconfirmed();
   }
   if(!data || data.operation_id!==operationId || data.cliente_id!==clientId || data.actor_user_id!==gate.authUserId ||
-     data.amount!==-amount || data.reason!==cleanReason || data.before_balance!==expected_balance ||
-     data.after_balance!==expected_balance-amount || data.movement_id!==null || data.note_id!==null ||
+     data.amount!==delta || data.reason!==cleanReason || data.before_balance!==expected_balance ||
+     data.after_balance!==expected_balance+delta || data.movement_id!==null || data.note_id!==null ||
      !data.created_at || typeof data.replayed!=="boolean") return unconfirmed();
   return reply({ok:true,adjustment:data});
  } catch {return unconfirmed();}
@@ -176,7 +180,8 @@ export async function POST(req: Request) {
   const b=await req.json().catch(()=>null);
   if(b?.action==="oracle") return addOracleDraws(gate,b);
   if(b?.action==="coins") return addCoins(gate,b);
-  if(b?.action==="remove_coins") return removeCoins(gate,b);
+  if(b?.action==="add_coins_private") return adjustPrivateCoins(gate,b,1);
+  if(b?.action==="remove_coins") return adjustPrivateCoins(gate,b,-1);
   if(b?.action!==undefined && b.action!=="spins") return reply({ok:false,code:"INVALID_ACTION",error:"Tipo de ajuste no válido."},400);
   if(!uuid.test(b?.cliente_id||"")||!uuid.test(b?.operation_id||"")||!Number.isInteger(b?.level)||b.level<1||b.level>5||!Number.isInteger(b?.delta)||!b.delta||Math.abs(b.delta)>100||typeof b?.reason!=="string"||b.reason.trim().length<3||b.reason.trim().length>500) return reply({ok:false,error:"Indica cliente, nivel, cantidad (1–100) y motivo."},400);
   const {data,error}=await gate.admin.rpc("tc_admin_adjust_spins",{p_operation_id:b.operation_id,p_cliente_id:b.cliente_id,p_actor_user_id:gate.me.user_id,p_level:b.level,p_delta:b.delta,p_reason:b.reason.trim()});

@@ -12,13 +12,14 @@ function harness() {
  const h={authenticated:true,role:'admin',active:true,userId:id(1),workerUserId:id(1),balance:17,rpcCalls:[],reads:[],ledger:new Map(),rpcError:null,historyError:false,failAfterCommit:false,malformed:false,payments:[],purchaseLedger:[],purchaseEvents:[],purchaseSpins:[]};
  const worker=()=>({id:id(2),user_id:h.workerUserId,email:'admin@example.test',role:h.role,is_active:h.active});
  const admin={from(table){
-  const filters=[];let columns,options,limit,order;
-  const q={select(c,o){columns=c;options=o;return q;},eq(k,v){filters.push([k,v]);return q;},contains(k,v){filters.push([k,v]);return q;},like(k,v){filters.push([k,v]);return q;},in(k,v){filters.push([k,v]);return q;},range(){return q;},order(k,o){order={key:k,...o};return q;},limit(n){limit=n;return q;},maybeSingle(){return q;},or(){return q;},
+  const filters=[],orders=[];let columns,options,limit,order,range;
+  const q={select(c,o){columns=c;options=o;return q;},eq(k,v){filters.push([k,v]);return q;},contains(k,v){filters.push([k,v]);return q;},like(k,v){filters.push([k,v]);return q;},in(k,v){filters.push([k,v]);return q;},range(a,b){range=[a,b];return q;},order(k,o){order={key:k,...o};orders.push(order);return q;},limit(n){limit=n;return q;},maybeSingle(){return q;},or(){return q;},
    then(resolve,reject){
-    h.reads.push({table,filters,columns,options,limit,order});
+    h.reads.push({table,filters,columns,options,limit,order,orders,range});
     let data=null,error=null,count;
     if(table==='workers') data=filters.every(([k,v])=>worker()[k]===v)?worker():null;
     if(table==='crm_clientes') data={id:id(3),nombre:'Clienta',apellido:'Prueba',telefono:'123',email:'cliente@example.test'};
+    if(table==='crm_clientes' && columns.includes('numero_cliente')) {data=h.directory || [];count=h.directoryCount || 0;}
     if(table==='tc_admin_spin_adjustments') data=[{operation_id:id(20),nivel:1,delta:1,reason:'Prueba giros',before_count:0,after_count:1,created_at:'2026-10-26T00:00:00Z'}];
     if(table==='tc_admin_coin_adjustments') {data=[{operation_id:id(21),amount:5,reason:'Prueba Coins',before_balance:12,after_balance:17,movement_id:id(30),created_at:'2026-10-26T00:00:00Z'}];if(h.historyError){data=null;error={message:'temporary unavailable'};}}
     if(table==='cliente_ruleta_giros') {if(options?.head){data=null;count=filters.find(([k])=>k==='nivel')[1];}else data=h.purchaseSpins;}
@@ -36,6 +37,14 @@ function harness() {
    if(name==='cliente_ruleta_resumen_ultra_v1') return {data:{level_1_spins:1,level_2_spins:2,level_3_spins:3,level_4_spins:4,level_5_spins:0},error:null};
    if(name==='get_cliente_oracle_balance') return h.oracleBalanceError?{data:null,error:{message:'unavailable'}}:{data:2,error:null};
    if(name==='tc_admin_adjust_spins') return {data:{operation_id:payload.p_operation_id,delta:payload.p_delta},error:h.rpcError};
+   if(name==='tc_admin_adjust_private_coins') {
+    if(h.rpcError) return {data:null,error:h.rpcError};
+    return {data:{
+     operation_id:payload.p_operation_id,cliente_id:payload.p_cliente_id,actor_user_id:payload.p_actor_user_id,
+     amount:payload.p_delta,before_balance:payload.p_expected_balance,after_balance:payload.p_expected_balance+payload.p_delta,
+     reason:payload.p_reason,movement_id:null,note_id:null,created_at:'2026-12-06T00:00:00Z',replayed:false,
+    },error:null};
+   }
    if(name!=='tc_admin_adjust_coins') throw Error('Unexpected RPC: '+name);
    if(h.rpcError)return {data:null,error:h.rpcError};
    // Mimics only the RPC return/replay contract; transaction guarantees are
@@ -56,8 +65,59 @@ function harness() {
  h.body={action:'coins',cliente_id:id(3),operation_id:id(4),amount:50,reason:'Reposición autorizada'};
  h.post=(overrides={})=>route.POST({headers:new Headers({authorization:'Bearer fixture'}),json:async()=>({...h.body,...overrides})});
  h.get=(query='id='+id(3))=>route.GET({url:'https://panel.test/api/admin/client-balances?'+query,headers:new Headers({authorization:'Bearer fixture'})});
+ const directory=load('src/app/api/admin/client-coins/route.ts', {
+  'next/server':{NextResponse:{json:(body,options)=>({body,...options})}},
+  '@/lib/admin/require-admin':auth,
+  '@/lib/server/client-web-auth-directory':{listAllAuthUsers:async()=>h.users || [],isBlocked:user=>Boolean(user?.banned_until)},
+ });
+ h.list=(query='')=>directory.GET({url:'https://panel.test/api/admin/client-coins?'+query,headers:new Headers({authorization:'Bearer fixture'})});
  return h;
 }
+test('Coins directory applies global balance ordering before pagination and reports linked web account and last access',async()=>{
+ const h=harness();
+ h.directoryCount=61;
+ h.directory=[
+  {id:id(3),numero_cliente:789,nombre:'Clienta',apellido:'Prueba',puntos:75,auth_user_id:id(33),ultimo_acceso_at:'2026-12-06T12:00:00Z'},
+  {id:id(5),numero_cliente:521,nombre:'Otra',apellido:'Prueba',puntos:25,auth_user_id:null,ultimo_acceso_at:null},
+ ];
+ h.users=[{id:id(33),last_sign_in_at:'2026-12-06T11:00:00Z'}];
+ const response=await h.list('page=2');
+ assert.equal(response.status,200);
+ assert.equal(response.body.pages,3);
+ assert.equal(response.body.clients[0].web,'active');
+ assert.equal(response.body.clients[0].last_access_at,'2026-12-06T12:00:00Z');
+ assert.equal(response.body.clients[0].code,'cliente789');
+ assert.equal(response.body.clients[1].web,'unlinked');
+ assert.equal(response.body.clients[1].last_access_at,null);
+ assert.equal('auth_user_id' in response.body.clients[0],false);
+ const read=h.reads.find(x=>x.table==='crm_clientes');
+ assert.deepEqual(read.range,[30,59]);
+ assert.deepEqual(read.orders.map(x=>x.key),['puntos','id']);
+ assert.equal(read.orders[0].ascending,false);
+ assert.equal((await h.list('page=1.5')).status,400);
+ await h.list('q=Cliente789');
+ assert.deepEqual(h.reads.filter(x=>x.table==='crm_clientes').at(-1).filters,[['numero_cliente',789]]);
+ assert.match(response.headers['Cache-Control'],/private.*no-store/);
+ h.active=false;
+ assert.equal((await h.list()).status,403);
+});
+
+test('private Coins requests use a signed delta, an expected balance and the verified administrator',async()=>{
+ const h=harness();
+ const sum=await h.post({action:'add_coins_private',amount:3,expected_balance:17,actor_user_id:id(99)});
+ assert.equal(sum.status,200);
+ assert.equal(sum.body.adjustment.after_balance,20);
+ assert.equal(h.rpcCalls[0].name,'tc_admin_adjust_private_coins');
+ assert.equal(h.rpcCalls[0].payload.p_delta,3);
+ assert.equal(h.rpcCalls[0].payload.p_actor_user_id,h.userId);
+ assert.equal(sum.body.adjustment.movement_id,null);
+ const removal=await h.post({action:'remove_coins',amount:5,expected_balance:20});
+ assert.equal(removal.body.adjustment.after_balance,15);
+ assert.equal(h.rpcCalls[1].payload.p_delta,-5);
+ assert.equal((await h.post({action:'remove_coins',amount:21,expected_balance:20})).status,400);
+ h.rpcError={message:'COIN_BALANCE_CHANGED'};
+ assert.equal((await h.post({action:'add_coins_private',amount:3,expected_balance:17})).status,409);
+});
 test('Coins API denies unauthenticated, non-admin and inactive users before balance reads or writes',async()=>{
  for(const change of [{authenticated:false},{role:'central'},{role:'tarotista'},{active:false}]) {
   const h=harness();Object.assign(h,change);

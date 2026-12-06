@@ -45,7 +45,7 @@ test('all existing Admin destinations survive grouping, without duplicate sectio
   const previousDestinations = [
     'atlas', 'dashboard', 'panel', 'facturas', 'client-balances', 'welldone', 'rank-benefits', 'finance-center', 'editor',
     'estadisticas', 'estadisticas-centrales', 'central-operativa', 'central-primera-tarotista', 'central-chat', 'central-sorteo', 'central-whatsapp', 'equipos-marcador', 'asistencia', 'incidencias', 'trabajadores', 'clientes', 'pagos-web', 'precios-hoy',
-    'rangos-clientes', 'clientes-web', 'ruletas-clientes', 'rituales-clientes', 'runas-clientes', 'bonos-tarotistas', 'rangos-tarotistas',
+    'rangos-clientes', 'clientes-web', 'ruletas-clientes', 'rituales-clientes', 'runas-clientes', 'premios-referidos-clientes', 'coins-clientes', 'bonos-tarotistas', 'rangos-tarotistas',
     'sistema-xp', 'sistema-xp-niveles', 'crm', 'sorteo', 'chat', 'captacion', 'campanas-clientes', 'redes-sociales',
     'redes-sociales-instagram', 'redes-sociales-tiktok', 'rendimiento', 'reservas', 'diario',
   ];
@@ -53,6 +53,8 @@ test('all existing Admin destinations survive grouping, without duplicate sectio
   const groupedKeys = Array.from(navigation.ADMIN_NAV_GROUPS, group => Array.from(group.items, item => item.key)).flat();
   assert.equal(groupedKeys.length, new Set(groupedKeys).size);
   assert.deepEqual(groupedKeys.sort(), Array.from(navigation.ADMIN_NAV, item => item.key).sort());
+  const ranks = navigation.ADMIN_NAV.find(item => item.key === 'rangos-clientes');
+  assert.deepEqual(Array.from(ranks.children.slice(-2), item => item.key), ['premios-referidos-clientes', 'coins-clientes']);
 });
 
 test('WhatsApp is an accessible Admin action inside Communication and does not navigate on render', () => {

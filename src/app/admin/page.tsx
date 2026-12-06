@@ -70,6 +70,7 @@ const ClientBalancesPanel = nextDynamic(() => import("@/components/admin/ClientB
 const ClientRitualsAdminPanel = nextDynamic(() => import("@/components/admin/ClientRitualsAdminPanel"), { ssr:false });
 const ClientRunesAdminPanel = nextDynamic(() => import("@/components/admin/ClientRunesAdminPanel"), { ssr:false });
 const ClientReferralRewardsAdminPanel = nextDynamic(() => import("@/components/admin/ClientReferralRewardsAdminPanel"), { ssr:false });
+const ClientCoinsPanel = nextDynamic(() => import("@/components/admin/ClientCoinsPanel"), { ssr:false });
 const ManualInvoiceModal = nextDynamic(() => import("@/components/admin/ManualInvoiceModal"), { ssr:false });
 const BonusAdminPanel = nextDynamic(() => import("@/components/bonuses/BonusAdminPanel"), { ssr:false });
 const TarotistaRanksAdminPanel = nextDynamic(() => import("@/components/admin/TarotistaRanksAdminPanel"), { ssr:false });
@@ -2896,6 +2897,7 @@ function AdminPage() {
           {tab === "rituales-clientes" && <ClientRitualsAdminPanel />}
           {tab === "runas-clientes" && <ClientRunesAdminPanel />}
           {tab === "premios-referidos-clientes" && <ClientReferralRewardsAdminPanel />}
+          {tab === "coins-clientes" && <ClientCoinsPanel />}
 
           {tab === "bonos-tarotistas" && <BonusAdminPanel />}
           {tab === "rangos-tarotistas" && <TarotistaRanksAdminPanel />}
