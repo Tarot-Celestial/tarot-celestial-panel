@@ -52,7 +52,7 @@ before(async()=>{
   create function tc_has_admin_access(p_user_id uuid) returns boolean language sql stable as $$
    select exists(select 1 from worker_admin_access where user_id=p_user_id and is_active and revoked_at is null)
   $$;`);
- await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261206171154_admin_private_coin_adjustments.sql'),'utf8'));
+ await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261206172103_admin_private_coin_adjustments.sql'),'utf8'));
 });
 after(async()=>{await db?.close();});
 
