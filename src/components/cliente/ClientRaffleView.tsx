@@ -3,6 +3,8 @@
 import type { ReactNode } from "react";
 import Image from "next/image";
 import { CircleAlert, Clock3, LoaderCircle, RefreshCw, Ticket, TicketCheck } from "lucide-react";
+import { formatRaffleNumber, type PurchaseRaffleCampaign } from "@/lib/purchase-raffle";
+import { PurchaseRaffleStatus } from "./PurchaseRaffleCampaign";
 import styles from "@/app/cliente/sorteo/sorteo.module.css";
 
 export type ClientRaffleNumber = { id: string; number: number; assigned_at: string };
@@ -12,6 +14,8 @@ export type ClientRaffleViewProps = {
   title: string;
   loading: boolean;
   message: string;
+  campaign?: PurchaseRaffleCampaign | null;
+  serverOffset?: number;
   onRefresh: () => void;
   children?: ReactNode;
 };
@@ -21,13 +25,13 @@ function assignedDate(value: string) {
   return Number.isNaN(date.getTime()) ? "Fecha de asignación no disponible" : `Asignado el ${date.toLocaleString("es-ES")}`;
 }
 
-export default function ClientRaffleView({ numbers, title, loading, message, onRefresh, children }: ClientRaffleViewProps) {
+export default function ClientRaffleView({ numbers, title, loading, message, campaign, serverOffset = 0, onRefresh, children }: ClientRaffleViewProps) {
   const hasNumbers = numbers.length > 0;
   const isStale = Boolean(message && hasNumbers);
 
   return (
     <div className={styles.root}>
-      <header className={styles.hero}>
+      {campaign ? <PurchaseRaffleStatus campaign={campaign} serverOffset={serverOffset} /> : <header className={styles.hero}>
         <div className={styles.heroCopy}>
           <span className={styles.eyebrow}>TAROT CELESTIAL · TU PARTICIPACIÓN</span>
           <h2>Sorteo de <span>Halloween</span></h2>
@@ -47,7 +51,7 @@ export default function ClientRaffleView({ numbers, title, loading, message, onR
             priority
           />
         </div>
-      </header>
+      </header>}
 
       <section className={styles.numbersSection} aria-labelledby="client-raffle-numbers-title" aria-busy={loading}>
         <div className={styles.sectionHeading}>
@@ -55,7 +59,7 @@ export default function ClientRaffleView({ numbers, title, loading, message, onR
             <span className={styles.sectionIcon}><TicketCheck aria-hidden="true" /></span>
             <div>
               <h2 id="client-raffle-numbers-title">Tus números de la suerte</h2>
-              <p>Asignados por tu central y vinculados a tu cuenta.</p>
+              <p>Vinculados a tu cuenta.</p>
             </div>
           </div>
           <div className={styles.sectionActions}>
@@ -95,8 +99,8 @@ export default function ClientRaffleView({ numbers, title, loading, message, onR
                 <article key={entry.id} className={styles.ticket} aria-label={`Número de sorteo ${entry.number}`}>
                   <div className={styles.ticketMain}>
                     <div className={styles.ticketTop}><TicketCheck aria-hidden="true" /><span>TU NÚMERO</span></div>
-                    <strong className={styles.ticketNumber}>{entry.number}</strong>
-                    <span className={styles.ticketCaption}>SORTEO DE HALLOWEEN</span>
+                    <strong className={styles.ticketNumber}>{formatRaffleNumber(entry.number)}</strong>
+                    <span className={styles.ticketCaption}>{campaign ? "TAROT CELESTIAL" : "SORTEO DE HALLOWEEN"}</span>
                   </div>
                   <div className={styles.ticketStub}>
                     <span className={styles.assigned}><span aria-hidden="true" />Número asignado</span>
@@ -117,7 +121,7 @@ export default function ClientRaffleView({ numbers, title, loading, message, onR
             <span className={styles.stateIcon}><Ticket aria-hidden="true" /></span>
             <span className={styles.emptyEyebrow}>TU ESPACIO ESTÁ PREPARADO</span>
             <h3>Esperando tu número de la suerte</h3>
-            <p>Cuando tu central te asigne un número, aparecerá aquí.</p>
+            <p>Cuando se te asigne un número del sorteo, aparecerá aquí.</p>
           </div>
         ) : null}
       </section>

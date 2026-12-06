@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { getServiceClient } from "@/lib/admin/require-admin";
+import { purchaseRafflePhase, type PurchaseRaffleWindow } from "@/lib/purchase-raffle";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const CLIENT_SELECT = "id,nombre,apellido,telefono,telefono_normalizado,email,auth_user_id";
-const RAFFLE_SELECT = "id,title,status,max_number,created_at,updated_at";
+const RAFFLE_SELECT = "id,title,status,max_number,created_at,updated_at,purchase_starts_at,purchase_ends_at,purchase_activated_at,purchase_tickets,purchase_config_revision";
 const HISTORY_PAGE_SIZE = 20;
 const noStore = { "Cache-Control": "no-store" };
 class RequestError extends Error {
@@ -53,7 +54,7 @@ async function requireCentral(req: Request) {
 async function getOrCreateActiveRaffle(admin: ReturnType<typeof getServiceClient>, workerId: string) {
   const current = await admin
     .from("raffles")
-    .select("id,title,status,max_number,created_at,updated_at")
+    .select(RAFFLE_SELECT)
     .eq("status", "active")
     .order("created_at", { ascending: false })
     .limit(1)
@@ -64,14 +65,14 @@ async function getOrCreateActiveRaffle(admin: ReturnType<typeof getServiceClient
   const created = await admin
     .from("raffles")
     .insert({ title: "Sorteo actual", status: "active", max_number: 40, created_by_worker_id: workerId })
-    .select("id,title,status,max_number,created_at,updated_at")
+    .select(RAFFLE_SELECT)
     .single();
   if (!created.error) return created.data;
   if (created.error.code !== "23505") throw created.error;
 
   const concurrent = await admin
     .from("raffles")
-    .select("id,title,status,max_number,created_at,updated_at")
+    .select(RAFFLE_SELECT)
     .eq("status", "active")
     .limit(1)
     .single();
@@ -161,10 +162,21 @@ export async function GET(req: Request) {
     }
 
     const raffle = await getOrCreateActiveRaffle(gate.admin, gate.worker.id);
-    const sync = await gate.admin.rpc("tc_sync_rank_raffles");
-    if (sync.error && !["42883", "PGRST202"].includes(sync.error.code)) throw sync.error;
-    const entries = await loadEntries(gate.admin, raffle.id);
-    return NextResponse.json({ ok: true, raffle, entries }, { headers: noStore });
+    const now = Date.now();
+    const phase = purchaseRafflePhase(raffle as unknown as PurchaseRaffleWindow, now);
+    if (phase === "draft" || phase === "active") {
+      const sync = await gate.admin.rpc("tc_sync_rank_raffles");
+      if (sync.error && !["42883", "PGRST202"].includes(sync.error.code)) throw sync.error;
+    }
+    const [entries, pending] = await Promise.all([
+      loadEntries(gate.admin, raffle.id),
+      raffle.purchase_activated_at
+        ? gate.admin.from("raffle_purchase_awards").select("payment_id", { count: "exact", head: true })
+          .eq("raffle_id", raffle.id).is("allocated_at", null)
+        : null,
+    ]);
+    if (pending?.error) throw pending.error;
+    return NextResponse.json({ ok: true, raffle, entries, server_now: now, pending_purchases: pending?.count ?? 0 }, { headers: noStore });
   } catch (error) { return failed(error); }
 }
 
@@ -176,6 +188,27 @@ export async function POST(req: Request) {
       throw new RequestError("Actualiza el panel antes de gestionar el sorteo.");
     }
     const action = body.action;
+    if (action === "configure" || action === "activate") {
+      if (!Number.isSafeInteger(body.revision) || body.revision < 0 || body.revision > 2147483647) {
+        throw new RequestError("Actualiza la configuración antes de continuar.");
+      }
+      const data: Record<string, unknown> = {};
+      if (action === "configure") {
+        const validLocalDate = (value: unknown) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) &&
+          Number.isFinite(Date.parse(`${value}Z`)) && new Date(`${value}Z`).toISOString().slice(0,16) === value;
+        if (!validLocalDate(body.starts_at) || !validLocalDate(body.ends_at)) throw new RequestError("Indica la fecha y hora de inicio y fin.");
+        if (!Array.isArray(body.tickets) || body.tickets.length !== 3 ||
+          body.tickets.some((count: unknown) => typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 10000)) {
+          throw new RequestError("Indica de 1 a 10.000 números para cada nivel.");
+        }
+        Object.assign(data, { starts_at: body.starts_at, ends_at: body.ends_at, tickets: body.tickets });
+      }
+      const result = await gate.admin.rpc("tc_raffle_purchase_manage", {
+        p_raffle: body.raffle_id, p_worker: gate.worker.id, p_action: action, p_revision: body.revision, p_data: data,
+      });
+      if (result.error) throw result.error;
+      return NextResponse.json({ ok: true, raffle: result.data, server_now: Date.now() }, { headers: noStore });
+    }
     if (!["assign", "extend", "reset"].includes(action)) throw new RequestError("Acción inválida.");
     const data: Record<string, unknown> = {};
     if (action === "assign") {

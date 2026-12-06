@@ -10,6 +10,10 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const source = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/app/api/central/raffle/route.ts'), 'utf8'), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText;
+const campaignModule = {};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib/purchase-raffle.ts'), 'utf8'), {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+}).outputText, { exports: campaignModule });
 
 function fixture(options = {}) {
   const calls = [];
@@ -61,6 +65,7 @@ function fixture(options = {}) {
     require(name) {
       if (name === 'next/server') return { NextResponse: { json(body, options = {}) { return new Response(JSON.stringify(body), { ...options, headers: { 'content-type': 'application/json', ...options.headers } }); } } };
       if (name === '@/lib/admin/require-admin') return { getServiceClient() { calls.push({ kind: 'serviceClient' }); return admin; } };
+      if (name === '@/lib/purchase-raffle') return campaignModule;
       throw new Error(`Unexpected import ${name}`);
     },
   });

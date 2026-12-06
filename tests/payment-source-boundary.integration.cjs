@@ -297,3 +297,45 @@ test('reapplying the boundary migration preserves customers, orders, credited be
   await db.exec(read(migrationPath));
   for (const table of tables) assert.deepEqual(await scalar(`select jsonb_agg(to_jsonb(r) order by id) v from ${table} r`), before[table]);
 });
+
+test('the real web and Central purchase paths record raffle numbers on the same payment used by the CRM receipt', async () => {
+  await db.exec(`create table public.raffle_prizes(
+    id uuid primary key default gen_random_uuid(), raffle_id uuid references raffles(id),
+    selected_at timestamptz, confirmed_at timestamptz, simulation_only boolean default false
+  );`);
+  const migration = fs.readdirSync(path.join(__dirname,'../supabase/migrations'))
+    .find(filename => filename.endsWith('_purchase_raffle_campaign.sql'));
+  await db.exec(read(`../supabase/migrations/${migration}`));
+  const raffle = id(sequence++);
+  await db.query("insert into raffles(id,title,status,created_by_worker_id) values($1,'Sorteo de la prueba','active',$2)",[raffle,id(1)]);
+  const dates = await scalar(`select jsonb_build_object(
+    'starts_at',to_char((now()-interval '1 day') at time zone 'Europe/Madrid','YYYY-MM-DD"T"HH24:MI'),
+    'ends_at',to_char((now()+interval '1 day') at time zone 'Europe/Madrid','YYYY-MM-DD"T"HH24:MI'),
+    'tickets',jsonb_build_array(1,2,3)) v`);
+  await call('tc_raffle_purchase_manage',raffle,id(1),'configure',0,JSON.stringify(dates));
+  await call('tc_raffle_purchase_manage',raffle,id(1),'activate',1,'{}');
+
+  const web = await makeClient('bronce');
+  const payment = await order(web, {amount:35,packId:'pack_60',payload:{
+    pack_name:'Synthetic 60 minute pack',total_minutes:60,normal:40,free:20,roulette_level:2,
+  }});
+  const completion = await finish(payment);
+  assert.equal((await finish(payment)).duplicated,true);
+  const walkIn = await makeClient('bronce');
+  const collected = await order(walkIn,{kind:'crm_collection'});
+  await finish(collected);
+  const idsFor = async (client, noteType) => scalar(`select coalesce(jsonb_agg(e.raffle_number order by e.raffle_number),'[]') v
+    from crm_client_notes n join raffle_entries e on e.purchase_payment_id::text=n.event_data->>'payment_id'
+    where n.cliente_id=$1 and n.event_type=$2 and e.client_id=$1::uuid`,[client,noteType]);
+  assert.equal(await scalar('select count(*)::int v from raffle_entries where purchase_payment_id is not null and client_id=$1',[walkIn.client]),0);
+  const manual = newPurchase(walkIn,{forma_pago:'otros',importe:39,purchase_benefits:{oracle_credits:0,roulette_level:null,roulette_spins:0}});
+  const registered = await register(manual);
+  assert.equal((await register(manual)).duplicate_prevented,true);
+  assert.equal(await scalar("select purchase_level::int v from raffle_purchase_awards where payment_id=$1",[registered.payment.id]),2);
+  assert.equal(await scalar("select purchase_level::int v from raffle_purchase_awards where payment_id=$1",[completion.payment_id]),2);
+  const webNumbers = await idsFor(web.client,'client_paypal_purchase');
+  const manualNumbers = await idsFor(walkIn.client,'purchase_registered');
+  assert.equal(webNumbers.length,2);
+  assert.equal(manualNumbers.length,2);
+  assert.equal(new Set([...webNumbers,...manualNumbers]).size,4);
+});

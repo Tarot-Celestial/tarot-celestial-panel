@@ -19,7 +19,7 @@ function PrizeEditor({position,prize,busy,save}:{position:number;prize?:CenterPr
 }
 const date=(s:string|null)=>s?new Date(s).toLocaleString("es-ES"):"—";
 
-export default function CentralRaffleWheel({entries:initialEntries,title,raffleId,onClose}:{entries:WheelEntry[];title:string;raffleId:string;onClose:()=>void}){
+export default function CentralRaffleWheel({entries:initialEntries,title,raffleId,waitingForClose=false,onClose}:{entries:WheelEntry[];title:string;raffleId:string;waitingForClose?:boolean;onClose:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null),locked=useRef(false);
  const timer=useRef<ReturnType<typeof setTimeout>|null>(null),mounted=useRef(true);
  const [busy,setBusy]=useState(false),[spinning,setSpinning]=useState(false);
@@ -123,7 +123,8 @@ export default function CentralRaffleWheel({entries:initialEntries,title,raffleI
       {prizes?.map(p=><option key={p.id} value={p.id}>Premio N{p.position} · {p.name}{p.confirmed_at?" · Confirmado":p.selected_at?" · Pendiente de confirmar":""}</option>)}
      </select></label>
     {current?<div className={styles.prizePreview}><span>PREMIO N{current.position}</span><b>{current.name}</b><small>{current.confirmed_at?"Confirmado":current.selected_at?"Ganador provisional":"Pendiente de sortear"}</small></div>:null}
-    {confirmSpin&&current?<div className={styles.confirmBox}><p>¿Sortear Premio N{current.position}: <b>{current.name}</b> entre {eligible.length} números elegibles?</p>
+    {waitingForClose?<p className={styles.hint}>La selección de ganadores se abre al cerrar las inscripciones.</p>
+     :confirmSpin&&current?<div className={styles.confirmBox}><p>¿Sortear Premio N{current.position}: <b>{current.name}</b> entre {eligible.length} números elegibles?</p>
      <button type="button" disabled={disabled||Boolean(current.selected_at)} onClick={()=>void spin()}>Confirmar y girar</button><button type="button" disabled={busy} onClick={()=>setConfirmSpin(false)}>Volver</button></div>
      :<button type="button" className={styles.spinButton} disabled={disabled||!current||Boolean(current.selected_at)||!eligible.length} onClick={()=>{setManual(false);setConfirmSpin(true);}}>{spinning?"Seleccionando ganador…":"✦ Girar la ruleta"}</button>}
     {current?.selected_at&&!current.confirmed_at?<p className={styles.notice}>Este premio tiene un ganador provisional. Confírmalo o cancela su selección en los botones de abajo para volver a sortear este mismo premio.</p>:null}
@@ -139,7 +140,7 @@ export default function CentralRaffleWheel({entries:initialEntries,title,raffleI
       {cancelCheck?<div className={styles.confirmBox}><p>¿Descartar este resultado?</p><button type="button" disabled={busy} onClick={()=>setCancelCheck(false)}>No</button><button type="button" disabled={busy} onClick={()=>void act("cancel",{},"Candidato descartado. El premio y las participaciones se conservan.")}>Sí, descartar</button></div>:null}
      </>:null}
     </div>:<div className={styles.standby} role="status">{loading?"Consultando premios existentes…":spinning?"Seleccionando ganador…":eligible.length?"El próximo ganador está por descubrirse":"No quedan números elegibles para nuevos premios."}</div>}
-    {canSelect?<div className={styles.manualBox}><span className={styles.eyebrow}>02 / ASIGNACIÓN MANUAL · CENTRAL Y ADMIN</span>
+    {canSelect&&!waitingForClose?<div className={styles.manualBox}><span className={styles.eyebrow}>02 / ASIGNACIÓN MANUAL · CENTRAL Y ADMIN</span>
      <button type="button" className={styles.manualButton} disabled={disabled||!current||Boolean(current.selected_at)||!eligible.length}
       onClick={()=>{setManual(v=>!v);setConfirmSpin(false);setManualEntry("");}}>Asignar ganador por nombre</button>
      {manual?<><p>Escribe el nombre y elige su número real. Esta selección se registra como Manual, no como un giro aleatorio. Solo se publica después de confirmar al ganador.</p>

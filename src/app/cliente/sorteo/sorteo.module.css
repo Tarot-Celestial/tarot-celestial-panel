@@ -109,3 +109,44 @@
   .spin { animation: none; }
   .refresh { transition: none; }
 }
+
+.campaign {
+  display: flex;
+  align-items: center;
+  gap: 14px 20px;
+  flex-wrap: wrap;
+  min-width: 0;
+  margin-bottom: 16px;
+  padding: 16px 20px;
+  border: 1px solid #dbb87885;
+  border-radius: 16px;
+  background: radial-gradient(ellipse at 2% 20%, #7d4a5436, transparent 65%), #21172d;
+  box-shadow: 0 8px 24px #120b1d30;
+  color: #ffe3a8;
+}
+.campaign > div { flex: 1 1 220px; }
+.campaign > div > strong { font: 650 22px/1.2 Georgia, serif; }
+.campaign p { margin: 5px 0 0; color: #eee2f2; font-size: 13px; line-height: 1.5; }
+.campaign svg { flex: none; }
+.countdown {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  padding: 8px 12px;
+  border: 1px solid #d5ac674f;
+  border-radius: 10px;
+  background: #161122;
+  font-variant-numeric: tabular-nums;
+}
+.countdown strong { min-width: 8ch; font-size: 19px; }
+.countdown small { color: #dfcfe3; }
+.campaignLink {
+  padding: 10px 14px;
+  color: #2a1a0e;
+  background: #f0cd87;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: none;
+}
+.campaignLink:focus-visible { outline: 2px solid #ffe3a9; outline-offset: 3px; }
