@@ -89,24 +89,26 @@ export function StaffChatConsultationCard(props: Props & { record: StaffConsulta
   const [reason, setReason] = useState('');
   const [success, setSuccess] = useState('');
   const operation = useOperation(props);
-  useEffect(() => { setForm(false); setReason(''); setSuccess(''); }, [record.id, record.revision]);
+  useEffect(() => { setForm(false); setReason(''); setSuccess(''); }, [record.id, record.revision, record.is_latest]);
   const appeal = record.appeal;
   const isTarotist = me.role === 'tarotista';
   const canResolve = !isTarotist || me.can_admin;
-  const canAppeal = isTarotist && !record.deleted && !props.reviewOnly && (!appeal || (appeal.status === 'resolved' && appeal.call_revision !== record.revision));
+  const heading = props.reviewOnly ? 'Consulta en revisión' : record.is_latest === false ? 'Consulta registrada' : 'Última consulta';
+  const canAppeal = isTarotist && record.is_latest !== false && !record.deleted && !props.reviewOnly && (!appeal || (appeal.status === 'resolved' && appeal.call_revision !== record.revision));
+  const showForm = form && (canAppeal || (canResolve && appeal?.status === 'pending'));
   const send = async () => {
     const resolving = canResolve && appeal?.status === 'pending';
     const ok = await operation.submit({ action: resolving ? 'resolve_appeal' : 'appeal', target_id: resolving ? appeal.id : record.id, revision: resolving ? appeal.revision : record.revision, reason: reason.trim() });
     if (ok) { setForm(false); setReason(''); setSuccess(resolving ? 'Revisión guardada.' : 'Revisión enviada a la central.'); }
   };
-  return <article className={styles.consultation} aria-label="Última consulta registrada">
-    <div className={styles.cardHeading}><span>{props.reviewOnly ? 'Consulta en revisión' : 'Última consulta'}</span>{record.revision > 0 ? <small>Actualizada</small> : null}</div>
+  return <article className={styles.consultation} aria-label={heading}>
+    <div className={styles.cardHeading}><span>{heading}</span>{record.revision > 0 ? <small>Actualizada</small> : null}</div>
     {record.deleted ? <p>El registro fue retirado. La revisión se conserva para que la central pueda responder.</p> : null}
     <div className={styles.minutes}>{record.blocks.map(block => <span key={block.code}><strong>{block.minutes}</strong> {block.code.toLowerCase()}</span>)}<b>{record.first_name}</b></div>
     {appeal ? <div className={styles.review}><Flag size={13}/><span>{appeal.status === 'pending' ? 'En revisión' : 'Revisión resuelta'}{appeal.call_revision !== record.revision ? ' · corresponde a una versión anterior' : ''}</span></div> : null}
     {appeal ? <p className={styles.reason}>{appeal.reason}{appeal.resolution ? <><br/><strong>Respuesta:</strong> {appeal.resolution}</> : null}</p> : null}
-    {!form && (canAppeal || (canResolve && appeal?.status === 'pending')) ? <button disabled={operation.busy} className={styles.reviewButton} type="button" onClick={() => setForm(true)}><Flag size={13}/>{canResolve ? 'Responder a la revisión' : 'Revisar minutos o código'}</button> : null}
-    {form ? <form className={styles.form} onSubmit={e => { e.preventDefault(); void send(); }}>
+    {!showForm && (canAppeal || (canResolve && appeal?.status === 'pending')) ? <button disabled={operation.busy} className={styles.reviewButton} type="button" onClick={() => setForm(true)}><Flag size={13}/>{canResolve ? 'Responder a la revisión' : 'Revisar minutos o código'}</button> : null}
+    {showForm ? <form className={styles.form} onSubmit={e => { e.preventDefault(); void send(); }}>
       <label>{canResolve ? 'Resultado de la revisión' : 'Qué minutos o código hay que revisar'}<textarea value={reason} onChange={e => setReason(e.target.value)} maxLength={500} minLength={3} required placeholder={canResolve ? 'Explica la revisión. Los minutos se corrigen desde Rendimiento.' : 'Ej. Fueron 10 free y 15 cliente.'}/></label>
       <div className={styles.controls}><button disabled={operation.busy || reason.trim().length < 3} type="submit">{operation.busy ? 'Guardando…' : canResolve ? 'Guardar revisión' : 'Enviar revisión'}</button><button disabled={operation.busy} type="button" onClick={() => setForm(false)}>Cancelar</button></div>
     </form> : null}

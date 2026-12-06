@@ -45,9 +45,28 @@ function harness(options = {}) {
 test('authenticated overview and inherited message enrichment are privacy projections',async()=>{
   const h=harness();const response=await h.route.GET(h.req(null));assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'private, no-store');
   const json=await response.json();assert.equal(json.latest_consultation.first_name,'Michell');assert.doesNotMatch(JSON.stringify(json),/PrivateSurname|17875108391|importe|telefonista_worker_id/);
-  const enriched=await h.server.enrichStaffOperationMessages(h.db,h.tables.chat_threads[0],[{id:id(70),kind:'consultation'}]);assert.equal(enriched[0].consultation.first_name,'Michell');
+  const enriched=await h.server.enrichStaffOperationMessages(h.db,h.tables.chat_threads[0],[{id:id(70),kind:'consultation',operation_meta:{call_id:id(20)}}]);
+  assert.equal(enriched[0].consultation.first_name,'Michell');
   assert.equal((await h.route.GET(h.req(null,id(11)))).status,403);
   assert.equal((await harness({noAuth:true}).route.GET(h.req(null))).status,401);
+});
+test('consultations follow their own source in the selected staff pair even when a newer consultation exists',async()=>{
+  const h=harness();
+  h.tables.rendimiento_llamadas.push(
+    {...h.source,id:id(22),cliente_nombre:'Nora PrivateSurname',fecha_hora:'2026-11-08T11:00:00Z',tiempo:8,code_blocks:[],resumen_codigo:'8 call'},
+    {...h.source,id:id(23),telefonista_worker_id:id(3),cliente_nombre:'Private Other'},
+  );
+  const rows=[22,20,23,24].map((call,i)=>({id:id(70+i),kind:'consultation',body:'Old body',operation_meta:{call_id:id(call),withdrawn:call===24}}));
+  const [older,latest,other,withdrawn]=await h.server.enrichStaffOperationMessages(h.db,h.tables.chat_threads[0],rows);
+  assert.equal(older.consultation.first_name,'Nora');
+  assert.deepEqual(plain(older.consultation.blocks),[{code:'CALL',minutes:8}]);
+  assert.equal(older.consultation.is_latest,false);
+  assert.equal(latest.consultation.first_name,'Michell');
+  assert.equal(latest.consultation.is_latest,true);
+  for(const entry of [other,withdrawn]){
+    assert.equal(entry.consultation,undefined);
+    assert.equal(entry.body,'Consulta retirada');
+  }
 });
 test('pending older appeals remain reviewable after a newer call and even source deletion',async()=>{
   const h=harness();h.tables.staff_chat_call_appeals.push({id:id(21),thread_id:id(10),call_id:id(22),worker_id:id(2),reason:'Minutos incorrectos',status:'pending',revision:0,call_revision:0,created_at:'2026-11-08T11:00:00Z'});

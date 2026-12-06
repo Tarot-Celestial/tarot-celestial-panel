@@ -318,6 +318,7 @@ export default function StaffDirectChatPanel({ compact = false, directConversati
     setAtBottom(bottom); if (bottom) setNewBelow(0);
     let last: string | null = null;
     for (const row of box.querySelectorAll<HTMLElement>("[data-message-id]")) {
+      if (row.dataset.recoveredConsultation === "true") continue;
       const rowBounds = row.getBoundingClientRect();
       if (rowBounds.bottom > viewport.top && rowBounds.bottom <= viewport.bottom + 1 && rowBounds.top < viewport.bottom) last = row.dataset.messageId || null;
     }
@@ -510,7 +511,7 @@ export default function StaffDirectChatPanel({ compact = false, directConversati
           {mode === "admin" && contactThreads.length > 1 ? <label className={styles.threadChooser}><span>Conversación</span><select aria-label="Conversación con central" value={selectedThreadId} onChange={event => chooseThread(event.target.value, selectedContactId)}>{contactThreads.map(thread => <option key={thread.id} value={thread.id}>Conversación con {thread.central_display_name || `Central ${String(thread.central_worker_id || thread.id).slice(0, 8)}`}{thread.unread_count ? ` · ${thread.unread_count} sin leer` : ""}</option>)}</select></label> : null}
           <div className={styles.headerActions}><button type="button" onClick={() => setAppearanceOpen(true)} aria-label="Cambiar fondo de esta conversación" title="Cambiar fondo"><Palette size={18}/></button><StaffPanelCallButton threadId={selectedThreadId} targetWorkerId={selectedContact.id} targetName={selectedContact.display_name} disabled={!connected || !selectedThreadId}/></div>
         </div>
-        {selectedThreadId && me ? <StaffChatOperations key={`${meId}:${selectedThreadId}`} threadId={selectedThreadId} me={me} hasConsultationMessage={messages.some(message => message.kind === "consultation")} onChanged={() => { void refresh(); void loadMessages(); }}/>: null}
+        {selectedThreadId && me ? <StaffChatOperations key={`${meId}:${selectedThreadId}`} threadId={selectedThreadId} me={me} hasConsultationMessage={messages.some(message => message.kind === "consultation" && message.consultation)} onChanged={() => { void refresh(); void loadMessages(); }}/>: null}
         <div className={styles.messages} data-wallpaper={appearance.preference.wallpaper} style={appearance.preference.background_url ? { backgroundImage: `linear-gradient(rgba(10,13,22,.66),rgba(10,13,22,.76)), url(${JSON.stringify(appearance.preference.background_url)})` } : undefined} ref={listRef} role="log" tabIndex={0} aria-label={`Mensajes con ${selectedContact.display_name}`} aria-busy={messageLoading || opening || loadingMore}
           onWheel={event => { if (event.deltaY < 0) { historyScrollIntent.current = true; loadEarlierOnScroll(); } }}
           onTouchStart={() => { historyScrollIntent.current = true; }}
@@ -521,14 +522,14 @@ export default function StaffDirectChatPanel({ compact = false, directConversati
           {messages.map(message => {
             const label = dayLabel(message.created_at), showDay = label !== previousDay; previousDay = label;
             const own = message.sender_worker_id === meId;
-            return <div key={message.id} data-message-id={message.pending || message.failed ? undefined : message.id}>
+            return <div key={message.id} data-message-id={message.pending || message.failed ? undefined : message.id} data-recovered-consultation={message.recovered_consultation || undefined}>
               {showDay ? <div className={styles.day}>{label}</div> : null}
               <div className={`${styles.messageRow} ${own ? styles.ownRow : ""}`}><article className={`${styles.bubble} ${own ? styles.ownBubble : ""} ${message.failed ? styles.failed : ""}`}>
                 <strong className={styles.senderName}>{message.sender_display_name || (own ? me?.display_name : contacts.find(contact => contact.id === message.sender_worker_id)?.display_name) || "Equipo"}{own ? <span> · Tú</span> : null}</strong>
                 {message.kind === "consultation" && message.consultation && me ? <StaffChatConsultationCard key={`${meId}:${selectedThreadId}:${message.consultation.id}:${message.consultation.revision}`} record={message.consultation} me={me} threadId={selectedThreadId} onChanged={() => void loadMessages()}/> : null}
                 {message.attachment ? <StaffChatAttachment attachment={message.attachment} localPreview={message.client_message_id ? mediaOutbox.current.get(message.client_message_id)?.previewUrl : undefined}/> : null}
                 {message.text && !(message.kind === "consultation" && message.consultation) && !(message.attachment && ["📷 Imagen", "🎤 Nota de voz"].includes(message.text)) ? <p>{message.text}</p> : null}
-                <footer><span>{timeLabel(message.created_at)}</span>{own ? message.failed ? <button type="button" className={styles.retry} disabled={!connected} onClick={() => void send(message)}>Reintentar envío</button> : <span>{message.pending ? "Enviando…" : message.read_at ? "✓✓ Leído" : "✓ Enviado"}</span> : null}</footer></article></div>
+                <footer><span>{timeLabel(message.created_at)}</span>{own && !message.recovered_consultation ? message.failed ? <button type="button" className={styles.retry} disabled={!connected} onClick={() => void send(message)}>Reintentar envío</button> : <span>{message.pending ? "Enviando…" : message.read_at ? "✓✓ Leído" : "✓ Enviado"}</span> : null}</footer></article></div>
             </div>;
           })}
           {!messages.length ? <div className={styles.emptyChat}><MessageCircle size={38}/><b>{messageLoading || opening ? "Cargando conversación…" : "Comienza la conversación"}</b><span>{!selectedThreadId && !opening ? "Selecciona este contacto para iniciar el chat." : "Los mensajes aparecerán aquí."}</span></div> : null}

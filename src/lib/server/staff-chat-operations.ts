@@ -6,23 +6,65 @@ const CALL_COLUMNS = 'id,cliente_nombre,tiempo,fecha_hora,created_at,edit_revisi
 const PAUSE_COLUMNS = 'id,thread_id,worker_id,worker_name,kind,status,created_at,started_at,ended_at,revision';
 const APPEAL_COLUMNS = 'id,call_id,worker_id,reason,status,resolution,revision,call_revision,created_at';
 type Thread = { id: string; central_worker_id: string | null; tarotist_worker_id: string };
+const CALL_ID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+
+function threadCalls(db: SupabaseClient, thread: Thread) {
+  return db.from('rendimiento_llamadas').select(CALL_COLUMNS)
+    .eq('telefonista_worker_id', thread.central_worker_id).eq('tarotista_worker_id', thread.tarotist_worker_id)
+    .gt('tiempo', 0);
+}
+
+function newestThreadCall(db: SupabaseClient, thread: Thread) {
+  return threadCalls(db, thread)
+    .order('fecha_hora', { ascending: false, nullsFirst: false }).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle();
+}
 
 async function latestConsultation(db: SupabaseClient, thread: Thread): Promise<StaffConsultation | null> {
   if (!thread.central_worker_id) return null;
-  const { data, error } = await db.from('rendimiento_llamadas').select(CALL_COLUMNS)
-    .eq('telefonista_worker_id', thread.central_worker_id).eq('tarotista_worker_id', thread.tarotist_worker_id)
-    .gt('tiempo', 0).order('fecha_hora', { ascending: false, nullsFirst: false }).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle();
+  const { data, error } = await newestThreadCall(db, thread);
   if (error) throw error;
   if (!data) return null;
-  const result = await db.from('staff_chat_call_appeals').select(APPEAL_COLUMNS).eq('call_id', data.id).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  const result = await db.from('staff_chat_call_appeals').select(APPEAL_COLUMNS).eq('thread_id', thread.id).eq('call_id', data.id).order('created_at', { ascending: false }).limit(1).maybeSingle();
   if (result.error) throw result.error;
   return consultationView(data, result.data as StaffAppeal | null);
 }
 
 /** The only exposed call fields are the first name and code/minute breakdown. */
 export async function enrichStaffOperationMessages<T extends Record<string, any>>(db: SupabaseClient, thread: Thread, rows: T[]) {
-  const latest = rows.some(row => row.kind === 'consultation') ? await latestConsultation(db, thread) : null;
-  return rows.map(row => ({ ...row, consultation: row.kind === 'consultation' ? latest : undefined }));
+  const callByMessage = new Map<string, string>();
+  for (const row of rows) {
+    const callId = row.operation_meta?.call_id;
+    if (row.kind === 'consultation' && row.operation_meta?.withdrawn !== true && typeof callId === 'string' && CALL_ID.test(callId)) {
+      callByMessage.set(row.id, callId);
+    }
+  }
+  const consultations = new Map<string, StaffConsultation>();
+  if (thread.central_worker_id && callByMessage.size) {
+    const callIds = [...new Set(callByMessage.values())];
+    const [calls, appeals, latest] = await Promise.all([
+      threadCalls(db, thread).in('id', callIds),
+      db.from('staff_chat_call_appeals').select(APPEAL_COLUMNS).eq('thread_id', thread.id).in('call_id', callIds).order('created_at', { ascending: false }),
+      newestThreadCall(db, thread),
+    ]);
+    if (calls.error) throw calls.error;
+    if (appeals.error) throw appeals.error;
+    if (latest.error) throw latest.error;
+    const latestAppealByCall = new Map<string, StaffAppeal>();
+    for (const appeal of (appeals.data || []) as StaffAppeal[]) {
+      if (!latestAppealByCall.has(appeal.call_id)) latestAppealByCall.set(appeal.call_id, appeal);
+    }
+    for (const call of calls.data || []) {
+      consultations.set(call.id, {
+        ...consultationView(call, latestAppealByCall.get(call.id)),
+        is_latest: call.id === latest.data?.id,
+      });
+    }
+  }
+  return rows.map(row => {
+    if (row.kind !== 'consultation') return row;
+    const consultation = consultations.get(callByMessage.get(row.id) || '');
+    return { ...row, body: consultation ? 'Consulta registrada' : 'Consulta retirada', consultation };
+  });
 }
 
 export async function staffOperationsOverview(db: SupabaseClient, me: StaffChatActor, threadId: string): Promise<StaffOperationsOverview> {
