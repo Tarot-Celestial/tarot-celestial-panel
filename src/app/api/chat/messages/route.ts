@@ -42,7 +42,7 @@ export async function GET(req: Request) {
     if (!threadId) throw new Error("MISSING_THREAD_ID");
     const thread = await requireStaffChatThread(db, me, threadId);
 
-    let query = db.from("chat_messages").select("id, thread_id, sender_worker_id, sender_display_name, body, created_at, updated_at, kind, client_message_id").eq("thread_id", threadId).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(limit + 1);
+    let query = db.from("staff_chat_message_history").select("id, thread_id, sender_worker_id, sender_display_name, body, created_at, updated_at, kind, client_message_id, operation_meta, recovered_consultation").eq("thread_id", threadId).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(limit + 1);
     if (before?.id) {
       query = query.or(`created_at.lt.${before.createdAt},and(created_at.eq.${before.createdAt},id.lt.${before.id})`);
     } else if (before) {
@@ -54,7 +54,7 @@ export async function GET(req: Request) {
     const rows = data || [];
     const hasMore = rows.length > limit;
     const page: Record<string, any>[] = await enrichStaffOperationMessages(db, thread, rows.slice(0, limit).reverse());
-    const attachments = await messageAttachments(db, page.map((message: any) => String(message.id)));
+    const attachments = await messageAttachments(db, page.filter(message => !message.recovered_consultation).map(message => String(message.id)));
     const otherWorkerId = me.id === String(thread.central_worker_id || "") ? String(thread.tarotist_worker_id) : String(thread.central_worker_id || "");
     const { data: otherRead, error: readError } = otherWorkerId ? await db.from("chat_thread_reads").select("last_read_at").eq("thread_id", threadId).eq("worker_id", otherWorkerId).maybeSingle() : { data: null, error: null };
     if (readError) throw readError;
@@ -65,11 +65,12 @@ export async function GET(req: Request) {
       thread_id: threadId,
       messages: page.map((message: any) => ({
         id: String(message.id), thread_id: String(message.thread_id), sender_worker_id: String(message.sender_worker_id), sender_display_name: String(message.sender_display_name || ""), text: String(message.body || ""), created_at: String(message.created_at), client_message_id: message.client_message_id ? String(message.client_message_id) : null,
-        read_at: otherRead?.last_read_at && new Date(otherRead.last_read_at).getTime() >= new Date(message.created_at).getTime() ? String(otherRead.last_read_at) : null,
+        read_at: !message.recovered_consultation && otherRead?.last_read_at && new Date(otherRead.last_read_at).getTime() >= new Date(message.created_at).getTime() ? String(otherRead.last_read_at) : null,
         attachment: attachments.get(String(message.id)) || null,
         kind: message.kind || "text",
         updated_at: message.updated_at ? String(message.updated_at) : null,
         consultation: message.consultation || null,
+        recovered_consultation: message.recovered_consultation === true,
       })),
       has_more: hasMore,
       next_cursor: hasMore && page[0] ? `v1|${page[0].created_at}|${page[0].id}` : null,

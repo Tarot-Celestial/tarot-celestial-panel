@@ -180,3 +180,42 @@ test('service-role call creation and edit trigger work and migration safely repl
   await db.exec(fs.readFileSync(path.join(__dirname, '../supabase/migrations/20261108205745_staff_chat_operations.sql'), 'utf8'));
   assert.equal(await scalar('select count(*)::int v from chat_messages'), before);
 });
+
+test('per-call migration reads overwritten consultations quietly and records each new consultation once', async () => {
+  await insertCall(200, 'Nora Example', '2026-11-08T20:00:00Z', 5, 2);
+  await insertCall(201, 'María Example', '2026-11-08T20:30:00Z', 5, 2);
+  const oldCard = await card(2, 5);
+  const threadId = await thread(2, 5);
+  const liveCount = () => scalar("select count(*)::int v from chat_messages where kind='consultation' and thread_id=$1", [threadId]);
+  const history = async () => (await db.query("select id, operation_meta, recovered_consultation from staff_chat_message_history where kind='consultation' and thread_id=$1 order by operation_meta->>'call_id'", [threadId])).rows;
+  const migrations = path.join(__dirname, '../supabase/migrations');
+  const migration = fs.readdirSync(migrations).find(file => file.endsWith('_staff_chat_consultation_history.sql'));
+  await db.exec(fs.readFileSync(path.join(migrations, migration), 'utf8'));
+
+  assert.equal(await liveCount(), 1);
+  const recovered = await history();
+  assert.deepEqual(recovered.map(m => [m.operation_meta.call_id, m.recovered_consultation]), [[id(200), true], [id(201), false]]);
+  assert.equal(recovered[1].id, oldCard.id);
+  assert.equal(await scalar("select has_table_privilege('authenticated','public.staff_chat_message_history','select') v"), false);
+  assert.equal(await scalar("select has_table_privilege('service_role','public.staff_chat_message_history','select') v"), true);
+
+  await db.exec('set role service_role');
+  await insertCall(202, 'Lucía Example', '2026-11-08T21:00:00Z', 5, 2);
+  await insertCall(203, 'Ana Example', '2026-11-08T21:30:00Z', 5, 2);
+  const latest = (await history()).at(-1);
+  assert.equal(latest.operation_meta.call_id, id(203));
+  assert.equal(await liveCount(), 3);
+
+  await db.query("update rendimiento_llamadas set tiempo=8,code_blocks='[{\"code\":\"FREE\",\"minutes\":8}]' where id=$1", [id(203)]);
+  assert.equal((await history()).at(-1).id, latest.id);
+  assert.equal(await scalar('select body v from chat_messages where id=$1', [latest.id]), '8 FREE · Ana');
+  assert.equal(await scalar('select body v from chat_messages where id=$1', [oldCard.id]), '10 FREE · 20 CLIENTE · María');
+  assert.equal(await liveCount(), 3);
+  await db.query('update rendimiento_llamadas set tarotista_worker_id=$1 where id=$2', [id(3), id(203)]);
+  assert.deepEqual((await history()).at(-1).operation_meta, { call_id: id(203), withdrawn: true });
+  assert.equal(await scalar('select body v from chat_messages where id=$1', [latest.id]), 'Consulta retirada');
+  assert.deepEqual((await card(2, 3)).operation_meta, { call_id: id(203) });
+  await db.query('delete from rendimiento_llamadas where id=$1', [id(200)]);
+  assert.equal((await history()).some(m => m.id === recovered[0].id), false);
+  await db.exec('reset role');
+});

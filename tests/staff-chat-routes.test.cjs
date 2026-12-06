@@ -71,7 +71,8 @@ function harness(options={}){
   async run(single=false){
    calls.push({table:this.table,action:this.action,or:this.rawOr,order:this.orders});
    if(options.failTable===this.table)return {data:null,error:{message:'synthetic unavailable'}};
-   let rows=(tables[this.table]||[]).filter(r=>this.filters.every(f=>f(r)));
+   const source=this.table==='staff_chat_message_history'?tables.chat_messages:tables[this.table];
+   let rows=(source||[]).filter(r=>this.filters.every(f=>f(r)));
    if(this.action==='insert'){
     if(options.duplicateMessage&&this.table==='chat_messages')return {data:null,error:{code:'23505'}};
     const row={id:id(900),created_at:'2026-10-20T12:00:00Z',...this.value};tables[this.table].push(row);rows=[row];writes.push({table:this.table,action:this.action,value:this.value});
@@ -100,7 +101,7 @@ function harness(options={}){
  }
  const db={
   auth:{getUser:async token=>{authCalls.push(token);return options.authError?{data:{user:null},error:options.authError}:options.invalidAuth?{data:{user:null},error:{message:'bad signature'}}:{data:{user:{id:id(200+(options.actor??1))}},error:null};}},
-  from:table=>options.messageClient&&table==='chat_messages'?options.messageClient.from(table):new Query(table),
+  from:table=>options.messageClient&&table==='staff_chat_message_history'?options.messageClient.from(table):new Query(table),
   rpc:async(name,args)=>{
    calls.push({rpc:name,args});
    if(name==='staff_chat_unread_counts')return {data:options.unreadRows??[{thread_id:id(10),unread_count:72}],error:null};
@@ -195,7 +196,7 @@ test('cursor preserves all six fractional digits and walks messages within one m
  const second=await historyPage(h,first.next_cursor);
  assert.equal(second.has_more,false);assert.equal(second.messages.length,25);
  assert.equal(new Set([...first.messages,...second.messages].map(m=>m.id)).size,65);
- const sent=h.calls.filter(call=>call.table==='chat_messages').at(-1);
+ const sent=h.calls.filter(call=>call.table==='staff_chat_message_history').at(-1);
  assert.ok(sent.or.includes(boundary.created_at));assert.deepEqual(plain(sent.order),[['created_at',false],['id',false]]);
 });
 
@@ -242,7 +243,7 @@ test('invalid composite cursors and filter injection are rejected before queryin
  for(const cursor of invalid){
   const h=harness(),response=await h.messages.GET(req('/api/chat/messages?thread_id='+id(10)+'&before='+encodeURIComponent(cursor)));
   assert.equal(response.status,400,cursor);assert.equal((await response.json()).error,'INVALID_CURSOR');
-  assert.equal(h.calls.filter(call=>call.table==='chat_messages').length,0);assert.equal(h.writes.length,0);
+  assert.equal(h.calls.filter(call=>call.table==='staff_chat_message_history').length,0);assert.equal(h.writes.length,0);
  }
 });
 
@@ -273,7 +274,7 @@ test('real Supabase client serializes the composite timestamp and UUID filters w
 test('tarotista receives only first name and codes from consultation, never client identifiers or phones',async()=>{
  const h=harness({actor:2});
  h.tables.chat_messages[0].kind='consultation';h.tables.chat_messages[0].body='10 FREE · 20 CLIENTE · Michell';
- h.tables.chat_messages[0].operation_meta={client_phone:'17870009999',private_note:'private fixture'};
+ h.tables.chat_messages[0].operation_meta={call_id:id(701),client_phone:'17870009999',private_note:'private fixture'};
  h.tables.rendimiento_llamadas.push({id:id(701),cliente_nombre:'Michell ApellidoConfidencial',cliente_id:'17870009999',telefono:'17870009999',tiempo:30,fecha_hora:'2026-11-08T12:00:00Z',created_at:'2026-11-08T12:00:00Z',edit_revision:1,code_blocks:[{code:'FREE',minutes:10},{code:'CLIENTE',minutes:20}],telefonista_worker_id:id(1),tarotista_worker_id:id(2)});
  const response=await h.messages.GET(req('/api/chat/messages?thread_id='+id(10)));
  assert.equal(response.status,200);const data=await response.json();
@@ -283,6 +284,22 @@ test('tarotista receives only first name and codes from consultation, never clie
  h.tables.rendimiento_llamadas[0].cliente_nombre='17870009999';h.tables.chat_messages[0].body='10 FREE · 20 CLIENTE · Clienta';
  const hidden=await(await h.messages.GET(req('/api/chat/messages?thread_id='+id(10)))).json();
  assert.equal(hidden.messages[0].consultation.first_name,'Clienta');assert.doesNotMatch(JSON.stringify(hidden),/17870009999/);
+});
+
+test('recovered consultations appear alongside persisted messages with their own details and no read receipt',async()=>{
+ const h=harness({actor:2});
+ const recovered={...h.tables.chat_messages[0],id:id(101),sender_worker_id:id(1),kind:'consultation',created_at:'2026-10-19T13:00:00Z',operation_meta:{call_id:id(702)},recovered_consultation:true};
+ h.tables.chat_messages.push(recovered);
+ h.tables.chat_thread_reads.push({thread_id:id(10),worker_id:id(1),last_read_at:'2026-10-20T13:00:00Z'});
+ h.tables.rendimiento_llamadas.push({id:id(702),cliente_nombre:'Nora Example',tiempo:8,fecha_hora:recovered.created_at,created_at:recovered.created_at,code_blocks:[{code:'FREE',minutes:8}],telefonista_worker_id:id(1),tarotista_worker_id:id(2)});
+ const result=await historyPage(h,null);
+ assert.deepEqual(result.messages.map(message=>message.id),[id(101),id(100)]);
+ assert.equal(result.messages[0].consultation.first_name,'Nora');
+ assert.deepEqual(result.messages[0].consultation.blocks,[{code:'FREE',minutes:8}]);
+ assert.equal(result.messages[0].recovered_consultation,true);
+ assert.equal(result.messages[0].read_at,null);
+ assert.equal(result.messages[1].read_at,'2026-10-20T13:00:00Z');
+ assert.equal(h.writes.length,0);
 });
 
 test('overview uses live panel sessions instead of stale worker heartbeat and never renews them',async()=>{
