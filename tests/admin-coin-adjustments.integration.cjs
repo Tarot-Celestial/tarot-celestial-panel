@@ -5,6 +5,10 @@ const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 let db;
 const scalar=async(sql,params=[])=>(await db.query(sql,params)).rows[0].v;
 const adjust=(op,client,amount=50,reason='Ajuste de prueba',actor=1)=>scalar('select tc_admin_adjust_coins($1,$2,$3,$4,$5) v',[id(op),id(client),id(actor+100),amount,reason]);
+const adjustPrivate=(op,client,delta,balance,actor=1)=>scalar(
+ 'select tc_admin_adjust_private_coins($1,$2,$3,$4,$5,$6) v',
+ [id(op),id(client),id(actor+100),delta,'Ajuste interno de prueba',balance],
+);
 const snapshot=client=>scalar(`select jsonb_build_object('coins',c.puntos,'free',c.minutos_free_pendientes,'normal',c.minutos_normales_pendientes,'rank',c.rango_actual,
  'ledger',(select count(*) from cliente_puntos_historial where cliente_id=c.id),
  'notes',(select count(*) from crm_client_notes where cliente_id=c.id::text),
@@ -43,6 +47,12 @@ before(async()=>{
  revoke all on function admin_gift_client_coins(uuid,uuid,integer,text,uuid) from public,anon,authenticated;
  grant execute on function admin_gift_client_coins(uuid,uuid,integer,text,uuid) to service_role;`);
  await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261026011844_admin_coin_adjustments.sql'),'utf8'));
+ await db.exec(`create table worker_admin_access(worker_id uuid,user_id uuid,is_active boolean,revoked_at timestamptz);
+  grant select,update on worker_admin_access to service_role;
+  create function tc_has_admin_access(p_user_id uuid) returns boolean language sql stable as $$
+   select exists(select 1 from worker_admin_access where user_id=p_user_id and is_active and revoked_at is null)
+  $$;`);
+ await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261206172103_admin_private_coin_adjustments.sql'),'utf8'));
 });
 after(async()=>{await db?.close();});
 
@@ -122,4 +132,40 @@ test('wrapper is SECURITY INVOKER, audit has RLS, browser roles cannot call/writ
  'service_delete',has_table_privilege('service_role','tc_admin_coin_adjustments','DELETE')) v from pg_proc p where oid='tc_admin_adjust_coins(uuid,uuid,uuid,numeric,text)'::regprocedure`);
  assert.deepEqual(security,{definer:false,anon:false,authenticated:false,service:true,rls:true,anon_insert:false,authenticated_read:false,service_delete:false});
  await client(24);await db.exec('set role service_role');try {const r=await adjust(1019,24);assert.equal(r.after_balance,125);}finally{await db.exec('reset role');}
+});
+
+test('private increases and deductions update the canonical balance and audit, with no customer-facing entries',async()=>{
+ await client(25);
+ const original=await snapshot(25);
+ await db.exec('set role service_role');
+ try {
+  const added=await adjustPrivate(1020,25,40,75);
+  assert.equal(added.after_balance,115);
+  assert.equal(added.actor_user_id,id(101));
+  assert.equal(added.reason,'Ajuste interno de prueba');
+  assert.equal(added.movement_id,null);
+  assert.equal(added.note_id,null);
+  const removed=await adjustPrivate(1021,25,-35,115);
+  assert.equal(removed.after_balance,80);
+  assert.equal((await adjustPrivate(1021,25,-35,115)).replayed,true);
+ } finally { await db.exec('reset role'); }
+ assert.deepEqual(await snapshot(25),{...original,coins:80,audit:2});
+ assert.equal(await scalar('select count(*)::int v from cliente_ruleta_signal where cliente_id=$1',[id(25)]),1);
+});
+
+test('private adjustments reject stale balances, operation reuse, excessive deductions and revoked access',async()=>{
+ await client(26);
+ await adjustPrivate(1022,26,10,75);
+ const original=await snapshot(26);
+ await assert.rejects(adjustPrivate(1022,26,11,75),/OPERATION_CONFLICT/);
+ await assert.rejects(adjustPrivate(1023,26,11,75),/COIN_BALANCE_CHANGED/);
+ await assert.rejects(adjustPrivate(1023,26,-86,85),/INSUFFICIENT_COINS/);
+ await assert.rejects(adjustPrivate(1023,26,5,85,3),/FORBIDDEN/);
+ await assert.rejects(adjustPrivate(1023,26,5,85,4),/FORBIDDEN/);
+ assert.deepEqual(await snapshot(26),original);
+ const privileges=await scalar(`select jsonb_build_object(
+  'security_definer',prosecdef,'client',has_function_privilege('authenticated',oid,'execute'),
+  'service',has_function_privilege('service_role',oid,'execute')
+ ) v from pg_proc where oid='tc_admin_adjust_private_coins(uuid,uuid,uuid,numeric,text,numeric)'::regprocedure`);
+ assert.deepEqual(privileges,{security_definer:false,client:false,service:true});
 });

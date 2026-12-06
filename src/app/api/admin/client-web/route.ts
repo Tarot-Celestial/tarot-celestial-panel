@@ -3,6 +3,7 @@ import { requireAdmin } from "@/lib/admin/require-admin";
 import { loadEffectiveRanksBatch, loadRecentRankTotals, type RankAdminClient } from "@/lib/server/client-rank-admin-data";
 import { getOracleCreditBalance } from "@/lib/server/oracle-premium";
 import { buildClienteAliasEmail, ensureClienteAuthUser, normalizePhoneDigits } from "@/lib/server/cliente-auth-password";
+import { invalidateAuthUsersCache, isBlocked, listAllAuthUsers, publicAuthUser, type AuthSummary } from "@/lib/server/client-web-auth-directory";
 import { getClientPushSubscriptions, sendPushToSubscriptions } from "@/lib/server/web-push";
 import { classifyBrainIncident, recordBrainIncident } from "@/lib/server/brain-observability";
 import { supabaseAdmin } from "@/lib/supabase-admin";
@@ -10,20 +11,7 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type AuthSummary = {
-  id: string;
-  email: string | null;
-  phone: string | null;
-  created_at: string | null;
-  last_sign_in_at: string | null;
-  banned_until: string | null;
-  user_metadata?: Record<string, unknown> | null;
-};
-
 const CLIENT_SELECT = "id,nombre,apellido,email,telefono,telefono_normalizado,origen,created_at,updated_at,auth_user_id,puntos,minutos_free_pendientes,minutos_normales_pendientes,ultimo_acceso_at,ultima_actividad_at,total_accesos";
-const AUTH_CACHE_TTL_MS = 30_000;
-let authUsersCache: { expiresAt: number; users: AuthSummary[] } | null = null;
-let authUsersRequest: Promise<AuthSummary[]> | null = null;
 
 function cleanSearch(value: string) {
   return value.trim().toLowerCase();
@@ -35,55 +23,6 @@ function fullName(row: any) {
 
 function businessValue(row: any) {
   return String(row?.origen || row?.negocio || row?.business || "celestial").trim().toLowerCase();
-}
-
-function isBlocked(user: AuthSummary | null) {
-  if (!user?.banned_until) return false;
-  const time = new Date(user.banned_until).getTime();
-  return Number.isFinite(time) && time > Date.now();
-}
-
-function publicAuthUser(user: any): AuthSummary {
-  return {
-    id: String(user?.id || ""),
-    email: user?.email || null,
-    phone: user?.phone || null,
-    created_at: user?.created_at || null,
-    last_sign_in_at: user?.last_sign_in_at || null,
-    banned_until: user?.banned_until || null,
-    user_metadata: user?.user_metadata || null,
-  };
-}
-
-async function listAllAuthUsers(admin: any, fresh = false) {
-  if (!fresh && authUsersCache && authUsersCache.expiresAt > Date.now()) return authUsersCache.users;
-  if (!fresh && authUsersRequest) return authUsersRequest;
-
-  authUsersRequest = (async () => {
-    const users: AuthSummary[] = [];
-    let page = 1;
-    const perPage = 200;
-    while (page <= 50) {
-      const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
-      if (error) throw error;
-      const batch = (data?.users || []).map(publicAuthUser);
-      users.push(...batch);
-      if (batch.length < perPage) break;
-      page += 1;
-    }
-    authUsersCache = { expiresAt: Date.now() + AUTH_CACHE_TTL_MS, users };
-    return users;
-  })();
-
-  try {
-    return await authUsersRequest;
-  } finally {
-    authUsersRequest = null;
-  }
-}
-
-function invalidateAuthUsersCache() {
-  authUsersCache = null;
 }
 
 function phoneSearchDigits(q: string) {

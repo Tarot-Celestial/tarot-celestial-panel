@@ -1,0 +1,161 @@
+.panel, .directory {
+  min-width: 0;
+}
+
+.header, .resultsHeader, .pagination, .rowActions, .dialogActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.header p {
+  color: #d3cadb;
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 52px;
+  height: 52px;
+  border: 1px solid #d6ae666e;
+  border-radius: 14px;
+  background: #d6ae661c;
+  color: #f5d38f;
+}
+
+.resultsHeader, .pagination {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  color: #d3cadb;
+  font-size: 13px;
+}
+
+.tableWrap {
+  margin: 12px 0;
+  overflow: auto;
+  border: 1px solid #72617c66;
+  border-radius: 14px;
+  background: #171723;
+}
+
+.tableWrap table {
+  width: 100%;
+  min-width: 700px;
+  border-collapse: collapse;
+}
+
+.tableWrap th, .tableWrap td {
+  padding: 11px 15px;
+  text-align: left;
+  font-size: 13px;
+}
+
+.tableWrap thead th {
+  background: #2a2435;
+  color: #f0d7a4;
+  white-space: nowrap;
+}
+
+.tableWrap tbody tr {
+  border-top: 1px solid #72617c40;
+}
+
+.tableWrap tbody th {
+  overflow-wrap: anywhere;
+}
+
+.tableWrap tbody th small {
+  display: block;
+  margin-top: 4px;
+  color: #c6b8d2;
+  font-weight: 400;
+}
+
+.tableWrap time {
+  white-space: nowrap;
+}
+
+.tableWrap .balance {
+  color: #f6d590;
+  font-weight: 850;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.webStatus {
+  display: inline-block;
+  padding: 4px 8px;
+  border: 1px solid #88789765;
+  border-radius: 8px;
+  background: #88789720;
+  color: #e5d7ed;
+  white-space: nowrap;
+}
+
+.webStatus[data-web=active] {
+  border-color: #80c6a575;
+  background: #59b68b1a;
+  color: #a9e7c6;
+}
+
+.webStatus[data-web=blocked] {
+  border-color: #d98b9866;
+  background: #d98b981a;
+  color: #ffc0ca;
+}
+
+.rowActions {
+  gap: 8px;
+}
+
+.panel button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+}
+
+.panel button.secondary {
+  padding: 8px 11px;
+  border-color: #85728f;
+  background: #302837;
+  color: #f4eaf8;
+}
+
+.empty {
+  padding: 16px 0;
+}
+
+.dialog {
+  width: min(460px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  color: #f9f5ec;
+  background: #252033;
+}
+
+.dialog::backdrop {
+  background: #090610ad;
+}
+
+.dialog form {
+  margin: 0;
+}
+
+.dialog form input, .dialog form textarea {
+  box-sizing: border-box;
+}
+
+.dialogActions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.tableWrap:focus-visible {
+  outline: 3px solid #90cfff;
+  outline-offset: 3px;
+}
