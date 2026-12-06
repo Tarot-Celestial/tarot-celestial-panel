@@ -5,7 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ArrowRight, Check, CheckCircle2, ChevronRight, Clock3, Flame, Gift, MessageCircle, RefreshCw, Users, X } from "lucide-react";
 import { supabaseClienteBrowser } from "@/lib/supabase-browser";
 import { ACTIVE_CONSULTATION_LINES } from "@/lib/instagram-inbox";
-import { REFERRALS_CHANGED, referralRewardDescription, referralRewardItemDescription, referralRewardItems, type ReferralReward, type ReferralSummary, type ReferralSnapshot } from "@/lib/client-referrals";
+import { REFERRALS_CHANGED, referralRewardDescription, referralRewardItemDescription, referralRewardItemLabel, referralRewardItems, type ReferralReward, type ReferralSummary, type ReferralSnapshot } from "@/lib/client-referrals";
 import { usePortalMotion } from "./CelestialPortal";
 import styles from "./ClientReferralRewards.module.css";
 
@@ -54,6 +54,24 @@ function FireArt({ active }: { active: boolean }) {
   </svg>;
 }
 
+const milestoneBenefitOrder = { free_minutes: 0, normal_minutes: 1, coins: 2, roulette: 3, oracle: 4, rank: 5 };
+
+function MilestoneBenefits({ reward }: { reward: ReferralReward }) {
+  const items = [...referralRewardItems(reward)].sort((a, b) => milestoneBenefitOrder[a.reward_type] - milestoneBenefitOrder[b.reward_type]);
+
+  return <ul className={styles.milestoneBenefits} aria-label="Beneficios del premio">
+    {items.map(item => {
+      const label = referralRewardItemLabel(item);
+      const text = item.reward_type === "free_minutes" ? "minutos gratis"
+        : item.reward_type === "roulette" ? label.replace(" · ", " de ruleta · ")
+        : label;
+      return <li key={`${item.reward_type}-${item.roulette_level ?? ""}`} data-extra={milestoneBenefitOrder[item.reward_type] > 2}>
+        {item.reward_type !== "rank" && <><strong>{item.amount.toLocaleString("es-ES")}</strong>{" "}</>}{text}
+      </li>;
+    })}
+  </ul>;
+}
+
 /** Central reads progress; the client dashboard can also open a claim from an unlocked step. */
 export function ReferralProgress({ summary, rewards, claimMode = "consume", compact = false, onClaim, claimDisabled = false }: {
   summary: ReferralSummary;
@@ -86,11 +104,15 @@ export function ReferralProgress({ summary, rewards, claimMode = "consume", comp
           const unlocked = eligible >= value;
           const options = configured.filter(reward => reward.referrals_required === value);
           const claimable = onClaim && unlocked ? options.filter(reward => reward.claimable) : [];
-          return <div key={value} className={styles.milestone} data-unlocked={unlocked}>
+          return <div key={value} className={styles.milestone} data-unlocked={unlocked} data-next={value === next}>
             <span className={styles.milestoneIcon}>{unlocked ? <Check size={14} aria-hidden="true"/> : <Gift size={14} aria-hidden="true"/>}</span>
             <div className={styles.milestoneDetails}>
-              <strong>X{value} <small>{unlocked ? "Alcanzado" : `${value - eligible} para llegar`}</small></strong>
-              <span>{options.length === 1 ? options[0].title : `${options.length} premios para elegir`}</span>
+              <div className={styles.milestoneHeading}>
+                <strong>X{value}</strong>
+                <span>{unlocked ? "Alcanzado" : `${value - eligible} para llegar`}</span>
+              </div>
+              {options.length === 1 ? <MilestoneBenefits reward={options[0]} /> :
+                <span className={styles.milestoneChoices}>{options.length} premios para elegir</span>}
               {claimable.length === 1 && <button className={styles.milestoneAction} type="button" disabled={claimDisabled} aria-label={`Reclamar premio X${value}`} onClick={() => onClaim?.(claimable[0])}>Reclamar premio</button>}
               {claimable.length > 1 && <Link className={styles.milestoneAction} href="/cliente/referidos#premios-referidos">Elegir premio</Link>}
             </div>

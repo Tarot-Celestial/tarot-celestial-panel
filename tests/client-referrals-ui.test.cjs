@@ -191,6 +191,34 @@ test('switching accounts immediately hides previous names, progress and pending 
   assert.doesNotMatch(f.text(), /Ana|cliente347/); assert.match(f.text(), /cliente789/); await f.unmount();
 });
 
+test('five milestones present the actual bundle contents and highlight only the next unearned tier', async () => {
+  const f = fixture();
+  f.state.summary.available = 0;
+  f.state.rewards = Array.from({ length: 5 }, (_, i) => ({
+    ...reward, id: id(100 + i), title: 'Título administrativo', referrals_required: i + 1, claimable: false,
+  }));
+  f.state.rewards[0].reward_items = [
+    { reward_type: 'coins', amount: 50 },
+    { reward_type: 'free_minutes', amount: 15 },
+  ];
+  f.state.rewards[4].reward_items = [
+    { reward_type: 'coins', amount: 800 },
+    { reward_type: 'free_minutes', amount: 90 },
+    { reward_type: 'roulette', amount: 2, roulette_level: 2 },
+    { reward_type: 'oracle', amount: 1 },
+  ];
+  await f.mount({ compact: true });
+  const result = f.getView().root;
+  const tiers = result.findAllByProps({ className: 'milestone' });
+  assert.equal(tiers.length, 5);
+  assert.match(text(tiers[0]), /X5.*90 minutos gratis.*800 Coins.*2 giros de ruleta · Nivel 2.*1 tirada de Oráculo/);
+  assert.match(text(tiers[4]), /X1.*15 minutos gratis.*50 Coins/);
+  assert.deepEqual(tiers.map(tier => tier.props['data-next']), [false, false, false, false, true]);
+  assert.equal(tiers[4].props['data-unlocked'], false);
+  assert.equal(result.findAllByProps({ 'aria-label': 'Reclamar premio X1' }).length, 0);
+  await f.unmount();
+});
+
 test('progress uses the configured thresholds, and an empty catalogue invents no rewards', async () => {
   const f = fixture(); let progress;
   await flush(() => { progress = create(React.createElement(f.component.ReferralProgress, { summary: { total: 6, available: 2, claimed: 3, pending: 1 }, rewards: [{ ...reward, referrals_required: 3 }, { ...reward, id: id(11), referrals_required: 5 }] })); });
