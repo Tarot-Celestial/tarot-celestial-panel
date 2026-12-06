@@ -37,16 +37,21 @@ export function referralRewardItems(reward: ReferralRewardContents): ReferralRew
   return reward.reward_items ?? [reward];
 }
 
-export function referralRewardItemDescription(reward: ReferralRewardItem): string {
-  const amount = Number(reward.amount).toLocaleString("es-ES");
+export function referralRewardItemLabel(reward: ReferralRewardItem): string {
   switch (reward.reward_type) {
-    case "free_minutes": return `${amount} minutos FREE`;
-    case "normal_minutes": return `${amount} minutos normales`;
-    case "coins": return `${amount} Coins`;
-    case "oracle": return `${amount} tirada${reward.amount === 1 ? "" : "s"} de Oráculo`;
-    case "roulette": return `${amount} giro${reward.amount === 1 ? "" : "s"} · ${reward.roulette_level === 4 ? "Especial" : reward.roulette_level === 5 ? "Diamante" : `Nivel ${reward.roulette_level}`}`;
+    case "free_minutes": return "minutos FREE";
+    case "normal_minutes": return "minutos normales";
+    case "coins": return "Coins";
+    case "oracle": return `tirada${reward.amount === 1 ? "" : "s"} de Oráculo`;
+    case "roulette": return `giro${reward.amount === 1 ? "" : "s"} · ${reward.roulette_level === 4 ? "Especial" : reward.roulette_level === 5 ? "Diamante" : `Nivel ${reward.roulette_level}`}`;
     case "rank": return `Rango ${reward.rank_key === "oro" ? "Oro" : "Diamante"} durante ${reward.rank_days} días`;
   }
+}
+
+export function referralRewardItemDescription(reward: ReferralRewardItem): string {
+  const label = referralRewardItemLabel(reward);
+  if (reward.reward_type === "rank") return label;
+  return `${Number(reward.amount).toLocaleString("es-ES")} ${label}`;
 }
 export function referralRewardDescription(reward: ReferralRewardContents): string {
   return referralRewardItems(reward).map(referralRewardItemDescription).join(" + ");
