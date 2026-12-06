@@ -27,6 +27,7 @@ import { useRouletteSignal } from "@/hooks/useRouletteSignal";
 import { useClientRewards } from "@/hooks/useClientRewards";
 import RouletteBenefit from "@/components/cliente/RouletteBenefit";
 import RankDailyBonus from "@/components/cliente/RankDailyBonus";
+import PurchaseRaffleAnnouncement from "@/components/cliente/PurchaseRaffleCampaign";
 import type { RouletteLevel, RouletteSummary } from "@/lib/ruleta";
 import { REFERRALS_CHANGED } from "@/lib/client-referrals";
 import { announceLeoCelestial } from "@/lib/leo-celestial-events";
@@ -918,6 +919,7 @@ export default function ClienteDashboardPage() {
         summaryItems={[]}
       >
         {msg ? <div className="tc-card tc-golden-panel">{msg}</div> : null}
+        <PurchaseRaffleAnnouncement key={cliente.id} />
         <HomeObservatory name={nombre} rank={rankBadge.label} minutes={totalMinutes} free={freeMinutes} normal={normalMinutes} coins={totalPoints}
           oracleCredits={oracleCredits} oracleFree={oracleFreeAvailable} oracleCountdown={oracleRechargeLabel} roulette={rouletteSummary} highlight={rewardHighlight}
           benefits={rankInfo?.benefits || []} rankProgress={rankProgress} overrideLabel={rankInfo?.has_override ? (rankInfo.override_type === "permanent" ? "Asignación administrativa" : "Rango temporal" + (rankInfo.override_ends_at ? " · hasta " + new Date(rankInfo.override_ends_at).toLocaleDateString("es-ES") : "")) : undefined}>

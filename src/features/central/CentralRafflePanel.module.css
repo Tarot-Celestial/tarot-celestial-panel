@@ -5,3 +5,71 @@
 .resetButton{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;padding:9px 13px;border:1px solid #a26771;border-radius:12px;background:rgba(130,54,73,.13);color:#f3c0ca;font:inherit;font-size:12px;font-weight:750;cursor:pointer}.resetButton:hover:not(:disabled){background:rgba(130,54,73,.28)}.resetButton:disabled{opacity:.5;cursor:wait}.resetButton:focus-visible,.resetActions button:focus-visible{outline:2px solid #ffe1a1;outline-offset:3px}.success{padding:12px 14px;border:1px solid rgba(90,206,153,.45);border-radius:12px;background:rgba(25,103,69,.2);color:#c7f3df;font-size:13px;line-height:1.6}.resetDialog{width:min(540px,calc(100vw - 32px));max-height:calc(100dvh - 40px);overflow:auto;padding:0;border:1px solid #a87582;border-radius:22px;background:#191320;color:#f2e9f7;box-shadow:0 30px 100px #0009}.resetDialog::backdrop{background:rgba(4,3,10,.8);backdrop-filter:blur(6px)}.resetContent{display:grid;gap:14px;padding:26px}.resetIcon{display:grid;place-items:center;width:45px;height:45px;border:1px solid #8f657b;border-radius:13px;background:#42283d;color:#f3c4d3}.resetContent h3{margin:0;color:#fff3df;font-size:24px;line-height:1.25}.resetContent>p{margin:0;color:#d0c2da;font-size:14px;line-height:1.65}.resetContent strong{color:#f6e2ba}.resetActions{display:flex;justify-content:flex-end;gap:10px;margin-top:5px}.resetActions button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:45px;padding:11px 15px;border-radius:11px;font:inherit;font-size:13px;font-weight:800;cursor:pointer}.resetActions button:disabled{opacity:.6;cursor:wait}.cancelReset{border:1px solid #a59bba;background:#30283f;color:#fff5e3}.confirmReset{border:1px solid #bc7884;background:#693146;color:#fff0f4}.freeSlot:disabled{opacity:.6;cursor:wait}
 @media(max-width:560px){.resetContent{padding:22px 18px}.resetContent h3{font-size:21px}.resetActions{flex-direction:column}.cancelReset{order:-1}.resetActions button{width:100%}}
 @media(prefers-reduced-motion:reduce){.spin{animation:none}.freeSlot,.usedSlot{transition:none}}
+
+.configButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 9px 13px;
+  border: 1px solid #aa91ba;
+  border-radius: 12px;
+  color: #eadbf4;
+  background: #8d5ca326;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.configButton:disabled { opacity: .5; cursor: default; }
+.configButton:focus-visible, .configForm input:focus-visible { outline: 2px solid #ffe1a1; outline-offset: 3px; }
+.campaign {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  padding: 12px 14px;
+  border: 1px solid #b397645c;
+  border-radius: 12px;
+  background: #bd914116;
+  color: #eedfc7;
+  font-size: 13px;
+}
+.campaign[data-phase=active] { border-color: #69c49a75; background: #397c5625; }
+.campaign strong { color: #ffdfa3; }
+.campaign[data-phase=active] strong { color: #b6f2d1; }
+.campaign span { font-variant-numeric: tabular-nums; }
+
+.configForm { display: grid; gap: 14px; padding: 24px; color-scheme: dark; }
+.configForm h3, .configForm p { margin: 0; }
+.configForm p { color: #d3c4db; font-size: 13px; line-height: 1.55; }
+.configForm fieldset { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.configDates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.configDates label, .configTier > span { display: grid; gap: 5px; font-size: 13px; }
+.configForm input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid #82738a;
+  border-radius: 9px;
+  color: #fff3fa;
+  background: #15101f;
+  font: inherit;
+}
+.configTier {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: #2b2034;
+  border: 1px solid #80678965;
+  border-radius: 11px;
+}
+.configTier strong { color: #ffe3a7; }
+.configTier small { color: #dbcce4; font-size: 12px; }
+@media (max-width: 480px) { .configForm { padding: 18px; } .configDates { grid-template-columns: 1fr; } }

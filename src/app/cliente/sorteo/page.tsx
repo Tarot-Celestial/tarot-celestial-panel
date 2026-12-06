@@ -5,6 +5,7 @@ import ClienteLayout from "@/components/cliente/ClienteLayout";
 import ClientRaffleView from "@/components/cliente/ClientRaffleView";
 import { supabaseClienteBrowser } from "@/lib/supabase-browser";
 import RaffleWinners from "@/components/cliente/RaffleWinners";
+import type { PurchaseRaffleCampaign } from "@/lib/purchase-raffle";
 
 const sb = supabaseClienteBrowser();
 
@@ -14,6 +15,8 @@ export default function ClienteSorteoPage() {
   const [numbers, setNumbers] = useState<NumberEntry[]>([]);
   const [raffleTitle, setRaffleTitle] = useState("Sorteo actual");
   const [raffleId, setRaffleId] = useState("");
+  const [campaign, setCampaign] = useState<PurchaseRaffleCampaign | null>(null);
+  const [serverOffset, setServerOffset] = useState(0);
   const [clientId, setClientId] = useState("");
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
@@ -47,6 +50,8 @@ export default function ClienteSorteoPage() {
       setClientId(String(json.client_id || ""));
       setRaffleId(String(json.raffle?.id || ""));
       setRaffleTitle(String(json.raffle?.title || "Sorteo actual"));
+      setCampaign(json.campaign || null);
+      setServerOffset(typeof json.server_now === "number" ? json.server_now - Date.now() : 0);
       setNumbers(Array.isArray(json.numbers) ? json.numbers : []);
     } catch (error: any) {
       if (mounted.current && sequence === loadSequence.current) setMessage(error?.message || "No se pudo cargar tu sorteo.");
@@ -92,10 +97,11 @@ export default function ClienteSorteoPage() {
   return (
     <ClienteLayout
       title="Sorteo"
-      eyebrow="Tarot Celestial · Halloween"
-      subtitle="Consulta aquí los números que te ha asignado tu central."
+      eyebrow="Tarot Celestial"
+      subtitle="Consulta tus números y los resultados del sorteo."
     >
-      <ClientRaffleView numbers={numbers} title={raffleTitle} loading={loading} message={message} onRefresh={() => void load()}>
+      <ClientRaffleView numbers={numbers} title={raffleTitle} loading={loading} message={message} campaign={campaign}
+        serverOffset={serverOffset} onRefresh={() => void load()}>
         <RaffleWinners key={raffleId} />
       </ClientRaffleView>
     </ClienteLayout>

@@ -1,12 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Gift, LoaderCircle, Plus, RefreshCw, RotateCcw, Search, Ticket, UserRound, X } from "lucide-react";
+import { Gift, LoaderCircle, Plus, RefreshCw, RotateCcw, Search, Settings, Ticket, UserRound, X } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase-browser";
+import { madridRaffleDate, purchaseRafflePhase, raffleTimeLeft, type PurchaseRaffleWindow } from "@/lib/purchase-raffle";
+import { useRaffleClock, useRafflePhaseClock } from "@/hooks/useRaffleClock";
 import styles from "./CentralRafflePanel.module.css";
 import CentralRaffleWheel from "./CentralRaffleWheel";
 import CentralRaffleHistory from "./CentralRaffleHistory";
 import { eligibleEntries, type WheelEntry } from "./raffle-wheel";
+import PurchaseRaffleConfig, { type RaffleConfigValues } from "./PurchaseRaffleConfig";
 
 const sb = supabaseBrowser();
 
@@ -26,11 +29,12 @@ type RaffleEntry = {
   client: any;
 };
 
-type RaffleState = {
+type RaffleState = PurchaseRaffleWindow & {
   id: string;
   title: string;
   max_number: number;
   status?: string;
+  purchase_config_revision: number;
 };
 
 type ResetConfirmation = { raffleId: string; title: string; requestId: string };
@@ -43,6 +47,10 @@ function clientName(client: any) {
   return [client?.nombre, client?.apellido].filter(Boolean).join(" ").trim() || "Cliente sin nombre";
 }
 
+function RaffleTimeRemaining({ end, offset }: { end: string; offset: number }) {
+  return <span>Cierra en {raffleTimeLeft(end, useRaffleClock(true, offset))}</span>;
+}
+
 export default function CentralRafflePanel() {
   const [raffle, setRaffle] = useState<RaffleState | null>(null);
   const [entries, setEntries] = useState<RaffleEntry[]>([]);
@@ -53,6 +61,10 @@ export default function CentralRafflePanel() {
   const [reset, setReset] = useState<ResetConfirmation | null>(null);
   const [resetError, setResetError] = useState("");
   const [historyVersion, setHistoryVersion] = useState(0);
+  const [configRevision, setConfigRevision] = useState<number | null>(null);
+  const [configError, setConfigError] = useState("");
+  const [serverOffset, setServerOffset] = useState(0);
+  const [pendingPurchases, setPendingPurchases] = useState(0);
   const [wheel, setWheel] = useState<{ id: string; title: string; entries: WheelEntry[] } | null>(null);
   const [selectedNumber, setSelectedNumber] = useState<number | null>(null);
   const [phone, setPhone] = useState("");
@@ -66,6 +78,8 @@ export default function CentralRafflePanel() {
   const refreshPending = useRef(false);
   const resetDialog = useRef<HTMLDialogElement>(null);
   const cancelResetButton = useRef<HTMLButtonElement>(null);
+  const now = useRafflePhaseClock(raffle?.purchase_starts_at, raffle?.purchase_ends_at, serverOffset);
+  const phase = raffle ? purchaseRafflePhase(raffle, now) : "draft";
 
   const applyState = useCallback((next: RaffleState | null, nextEntries: RaffleEntry[]) => {
     const changed = Boolean(raffleRef.current && raffleRef.current.id !== next?.id);
@@ -81,6 +95,8 @@ export default function CentralRafflePanel() {
       setSearching(false);
       setReset(null);
       setResetError("");
+      setConfigRevision(null);
+      setConfigError("");
       setNotice("El sorteo activo ha cambiado. Ya estás viendo el actual.");
       setHistoryVersion((value) => value + 1);
     }
@@ -97,6 +113,8 @@ export default function CentralRafflePanel() {
       if (!response.ok || !json?.ok) throw new Error(json?.error || "No se pudo cargar el sorteo.");
       if (!mounted.current || sequence !== loadSequence.current || busyRef.current) return null;
       applyState(json.raffle || null, Array.isArray(json.entries) ? json.entries : []);
+      setServerOffset(typeof json.server_now === "number" ? json.server_now - Date.now() : 0);
+      setPendingPurchases(Number(json.pending_purchases) || 0);
       if (!quiet) setMessage("");
       return { id: String(json.raffle?.id || ""), title: String(json.raffle?.title || "Sorteo actual"), entries: eligibleEntries(Array.isArray(json.entries) ? json.entries : []) };
     } catch (error: any) {
@@ -118,13 +136,16 @@ export default function CentralRafflePanel() {
     void load();
     const channel = sb.channel("central:raffle:active")
       .on("postgres_changes", { event: "*", schema: "public", table: "raffles" }, schedule)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "raffle_entries" }, schedule)
       .subscribe((status) => { if (status === "SUBSCRIBED") schedule(); });
+    const check = window.setInterval(schedule, 30000);
     window.addEventListener("focus", schedule);
     document.addEventListener("visibilitychange", schedule);
     return () => {
       mounted.current = false;
       loadSequence.current++;
       if (timer) clearTimeout(timer);
+      window.clearInterval(check);
       searchRequest.current?.abort();
       void sb.removeChannel(channel);
       window.removeEventListener("focus", schedule);
@@ -159,6 +180,40 @@ export default function CentralRafflePanel() {
       refreshPending.current = false;
       void load(true);
     }
+  }
+
+  async function changeCampaign(action: "configure" | "activate", values?: RaffleConfigValues) {
+    const current = raffleRef.current;
+    if (!current || !beginMutation()) return;
+    setConfigError("");
+    try {
+      const token = await accessToken();
+      const response = await fetch("/api/central/raffle", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action, raffle_id: current.id, revision: action === "configure" ? configRevision : current.purchase_config_revision, ...values,
+        }),
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok || !json?.ok || json.raffle?.id !== current.id) {
+        throw new Error(json?.error || "No se pudo comprobar el estado del sorteo. Actualiza antes de reintentar.");
+      }
+      if (!mounted.current) return;
+      const serverNow = Number(json.server_now) || Date.now();
+      setServerOffset(serverNow - Date.now());
+      raffleRef.current = json.raffle;
+      setRaffle(json.raffle);
+      setConfigRevision(null);
+      if (action === "activate") setWheel(null);
+      setNotice(action === "configure" ? "Configuración guardada."
+        : purchaseRafflePhase(json.raffle, serverNow) === "scheduled" ? "Sorteo programado." : "Sorteo activo.");
+    } catch (error) {
+      if (!mounted.current) return;
+      const message = error instanceof Error ? error.message : "No se pudo guardar el sorteo.";
+      if (action === "configure") setConfigError(message);
+      else setMessage(message);
+    } finally { finishMutation(); }
   }
 
   useEffect(() => {
@@ -314,15 +369,35 @@ export default function CentralRafflePanel() {
           <div className={styles.titleRow}>
             <h2 id="central-raffle-title">{raffle?.title || "Sorteo actual"}</h2>
             <button type="button" className={styles.winnersButton} disabled={loading || busy}
-              onClick={async () => { const fresh = await load(); if (fresh) setWheel(fresh); }}>✦ Elegir ganadores</button>
+              onClick={async () => { const fresh = await load(); if (fresh) setWheel(fresh); }}>
+              {phase === "draft" || phase === "ended" ? "✦ Elegir ganadores" : "Premios del sorteo"}
+            </button>
             <button type="button" className={styles.resetButton} disabled={loading || busy || !raffle} onClick={openReset}>
               <RotateCcw size={15} /> Reiniciar sorteo
             </button>
+            <button type="button" className={styles.configButton} disabled={loading || busy || !raffle || Boolean(raffle.purchase_activated_at)}
+              onClick={() => { setConfigError(""); setConfigRevision(raffle?.purchase_config_revision ?? 0); }}>
+              <Settings size={15} /> Configurar sorteo
+            </button>
+            <button type="button" className={styles.winnersButton} disabled={loading || busy || phase !== "configured"}
+              onClick={() => void changeCampaign("activate")}>Activar sorteo</button>
           </div>
           <p>Selecciona un número libre y busca al cliente por teléfono. Un mismo cliente puede participar con varios números.</p>
         </div>
         <button type="button" onClick={() => void load()} disabled={loading || busy}><RefreshCw className={loading ? styles.spin : undefined} /> Actualizar</button>
       </header>
+
+      {raffle?.purchase_starts_at && raffle.purchase_ends_at &&
+        <div className={styles.campaign} data-phase={phase}>
+          <strong>{{ draft:"Sorteo en preparación", configured:"Listo para activar", scheduled:"Sorteo programado", active:"Sorteo activo", ended:"Inscripciones cerradas" }[phase]}</strong>
+          <span>{madridRaffleDate(raffle.purchase_starts_at)} → {madridRaffleDate(raffle.purchase_ends_at)} · Hora de Madrid</span>
+          {phase === "active" && <RaffleTimeRemaining end={raffle.purchase_ends_at} offset={serverOffset} />}
+        </div>}
+      {pendingPurchases > 0 && <p className={styles.message} role="alert">
+        Se alcanzó el límite de números del sorteo. Compras registradas pendientes de números: {pendingPurchases}.
+      </p>}
+      {configRevision !== null && raffle && <PurchaseRaffleConfig raffle={raffle} busy={busy} errorMessage={configError}
+        onClose={() => setConfigRevision(null)} onSave={values => void changeCampaign("configure", values)} />}
 
       <div className={styles.legend}>
         <span><i className={styles.freeDot} /> Disponible</span>
@@ -346,7 +421,7 @@ export default function CentralRafflePanel() {
                       type="button"
                       key={number}
                       className={entry ? styles.usedSlot : styles.freeSlot}
-                      disabled={busy}
+                      disabled={busy || (!entry && phase === "ended")}
                       onClick={() => openNumber(number)}
                       aria-label={entry ? `Número ${number}, utilizado por ${name}` : `Asignar número ${number}`}
                       title={entry ? `${name} · ${entry.client?.telefono || entry.client?.telefono_normalizado || "Sin teléfono"}` : `Asignar el número ${number}`}
@@ -362,7 +437,7 @@ export default function CentralRafflePanel() {
         </div>
       )}
 
-      {!loading ? <button type="button" className={styles.extendButton} onClick={() => void extend()} disabled={busy}>
+      {!loading ? <button type="button" className={styles.extendButton} onClick={() => void extend()} disabled={busy || phase === "ended" || (raffle?.max_number || 40) >= 10000}>
         {busy ? <LoaderCircle className={styles.spin} /> : <Plus />} Añadir siguiente fila · {Number(raffle?.max_number || 40) + 1}–{Number(raffle?.max_number || 40) + 40}
       </button> : null}
 
@@ -389,7 +464,8 @@ export default function CentralRafflePanel() {
         </dialog>
       ) : null}
 
-      {wheel ? <CentralRaffleWheel key={wheel.id} raffleId={wheel.id} title={wheel.title} entries={wheel.entries} onClose={() => setWheel(null)} /> : null}
+      {wheel ? <CentralRaffleWheel key={wheel.id} raffleId={wheel.id} title={wheel.title} entries={wheel.entries}
+        waitingForClose={phase !== "draft" && phase !== "ended"} onClose={() => setWheel(null)} /> : null}
       {selectedNumber ? (
         <div className={styles.backdrop} role="dialog" aria-modal="true" aria-labelledby="raffle-selector-title">
           <div className={styles.modal}>

@@ -8,6 +8,7 @@ export type PurchaseBenefitSummary = {
   spins: { level: number; count: number }[] | null;
   revoked_spins: number;
   oracle_credits: number | null;
+  raffle_numbers?: number[];
 };
 
 export type BenefitPayment = {

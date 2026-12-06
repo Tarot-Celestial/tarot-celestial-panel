@@ -21,7 +21,7 @@ export async function loadPurchaseBenefitSummaries(admin: any, clienteId: string
   for (let offset = 0; offset < unique.length; offset += 100) {
     const batch = unique.slice(offset, offset + 100);
     const ids = batch.map((payment) => payment.id);
-    const [ledger, events, spins] = await Promise.all([
+    const [ledger, events, spins, raffleEntries] = await Promise.all([
       readRows((from, to) => admin.from("cliente_puntos_historial")
         .select("id,tipo,puntos,saldo_despues,meta,created_at").eq("cliente_id", clienteId)
         .in("meta->>payment_id", ids).order("id").range(from, to)),
@@ -31,12 +31,21 @@ export async function loadPurchaseBenefitSummaries(admin: any, clienteId: string
       readRows((from, to) => admin.from("cliente_ruleta_giros")
         .select("id,purchase_id,nivel,estado").eq("cliente_id", clienteId)
         .in("purchase_id", ids).order("id").range(from, to)),
+      readRows((from, to) => admin.from("raffle_entries")
+        .select("id,purchase_payment_id,raffle_number").eq("client_id", clienteId)
+        .in("purchase_payment_id", ids).order("id").range(from, to)),
     ]);
-    for (const payment of batch) summaries.set(payment.id, summarizePurchaseBenefits(payment, {
-      ledger: ledger?.filter((row) => row.meta?.payment_id === payment.id) ?? null,
-      events: events?.filter((row) => row.payment_id === payment.id) ?? null,
-      spins: spins?.filter((row) => row.purchase_id === payment.id) ?? null,
-    }));
+    for (const payment of batch) {
+      const summary = summarizePurchaseBenefits(payment, {
+        ledger: ledger?.filter((row) => row.meta?.payment_id === payment.id) ?? null,
+        events: events?.filter((row) => row.payment_id === payment.id) ?? null,
+        spins: spins?.filter((row) => row.purchase_id === payment.id) ?? null,
+      });
+      const numbers = raffleEntries?.filter(row => row.purchase_payment_id === payment.id)
+        .map(row => Number(row.raffle_number)).sort((a,b) => a-b);
+      if (numbers?.length) summary.raffle_numbers = numbers;
+      summaries.set(payment.id, summary);
+    }
   }
   return summaries;
 }

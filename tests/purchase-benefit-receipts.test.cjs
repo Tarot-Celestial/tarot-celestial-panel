@@ -82,7 +82,8 @@ test('server summary scopes every source to client and payment; pagination does 
   assert.equal(result.size, 1);
   assert.equal(result.get(id(1)).coins, 501);
   assert.equal(h.calls.filter(call => call.table === 'cliente_puntos_historial').length, 2);
-  for (const call of h.calls) assert.ok(call.filters.some(filter => filter.key === 'cliente_id' && filter.values[0] === id(3)));
+  for (const call of h.calls) assert.ok(call.filters.some(filter =>
+    filter.key === (call.table === 'raffle_entries' ? 'client_id' : 'cliente_id') && filter.values[0] === id(3)));
 });
 
 test('note enrichment preserves editable text and collection notes; evidence errors preserve notes and known wheels', async () => {
@@ -104,10 +105,13 @@ test('note enrichment preserves editable text and collection notes; evidence err
 test('receipt component renders earned benefits separately from editable text with honest unknown state', () => {
   const { default: Receipt } = load('src/components/crm/PurchaseBenefitReceipt.tsx', {
     'react/jsx-runtime': require('react/jsx-runtime'), '@/lib/purchase-benefit-summary': pure,
+    '@/lib/purchase-raffle': load('src/lib/purchase-raffle.ts'),
   });
   const summary = pure.summarizePurchaseBenefits(payment, { ledger: [earned], events: [processed], spins: [{ nivel: 2, estado: 'used' }] });
   const tree = renderer.create(React.createElement(Receipt, { summary }));
   assert.match(text(tree.toJSON()), /\+300 Coins.*Ruleta nivel 2.*Normal · Nada/);
+  tree.update(React.createElement(Receipt, { summary: { ...summary, raffle_numbers: [17,18] } }));
+  assert.match(text(tree.toJSON()), /Ruleta nivel 2.*Sorteo · Números 017, 018/);
   tree.update(React.createElement(Receipt, { summary: { ...summary, coins: null } }));
   assert.match(text(tree.toJSON()), /Coins pendientes de comprobar.*Actualiza la ficha/);
   assert.doesNotMatch(text(tree.toJSON()), /0 Coins/);
