@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { supabaseBrowser } from "@/lib/supabase-browser";
+import type { FavoriteTarotist } from "@/lib/client-favorite-tarotists";
 import { getClientLifecycleStatus } from "./clientLifecycle";
 import styles from "./MyClientSummary.module.css";
 
@@ -76,7 +77,7 @@ type SummaryData = {
     description: string;
     stars: number;
   } | null;
-  favorite_tarotists?: Array<{ id: string; tarotist_id: string; name: string; created_at?: string | null }>;
+  favorite_tarotists?: FavoriteTarotist[];
   available_tarotists?: Array<{ id: string; name: string }>;
   notes?: NoteRow[];
   interactions?: InteractionRow[];
@@ -235,8 +236,8 @@ export default function MyClientSummary({ clientId, lastPurchaseAt, summary, onR
   const rankProgress = rankMeta.next ? Math.min(100, (rankSpent / rankMeta.next) * 100) : 100;
   const rankOverride = purchaseOverview?.rank?.override || null;
 
-  async function changeFavorite(tarotistId: string, method: "POST" | "DELETE") {
-    setFavoriteBusy(tarotistId);
+  async function changeFavorite(id: string, method: "POST" | "DELETE") {
+    setFavoriteBusy(id);
     setFavoriteError("");
     try {
       const token = await accessToken();
@@ -244,7 +245,7 @@ export default function MyClientSummary({ clientId, lastPurchaseAt, summary, onR
       const response = await fetch("/api/central/my-clients/favorites", {
         method,
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ client_id: clientId, tarotist_id: tarotistId }),
+        body: JSON.stringify({ client_id: clientId, [method === "POST" ? "tarotist_id" : "favorite_id"]: id }),
       });
       const payload = await response.json().catch(() => null);
       if (!response.ok || !payload?.ok) {
@@ -340,8 +341,8 @@ export default function MyClientSummary({ clientId, lastPurchaseAt, summary, onR
                       type="button"
                       className={styles.removeFavorite}
                       aria-label={`Quitar ${favorite.name} de favoritas`}
-                      disabled={favoriteBusy === favorite.tarotist_id}
-                      onClick={() => changeFavorite(favorite.tarotist_id, "DELETE")}
+                      disabled={favoriteBusy === favorite.id}
+                      onClick={() => changeFavorite(favorite.id, "DELETE")}
                     ><X size={15} /></button>
                   </div>
                 ))}

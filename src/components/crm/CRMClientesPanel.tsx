@@ -9,6 +9,7 @@ import RegistrarLlamadaModal from "@/components/crm/RegistrarLlamadaModal";
 import ClienteSidebar from "@/components/crm/ClienteSidebar";
 import ClientReferralsPanel, { CRMReferralProgress, useCRMReferrals } from "@/components/crm/ClientReferralsPanel";
 import ClienteTimeline from "@/components/crm/ClienteTimeline";
+import ClienteTarotistasFavoritos from "@/components/crm/ClienteTarotistasFavoritos";
 import PurchaseBenefitReceipt from "@/components/crm/PurchaseBenefitReceipt";
 import PayPalCrmPaymentModal from "@/components/crm/PayPalCrmPaymentModal";
 import { getActiveBrand } from "@/components/global/BrandSwitcher";
@@ -2409,13 +2410,16 @@ export default function CRMClientesPanel({
                     setTimeout(() => crmNewNoteRef.current?.focus(), 250);
                   }}
                 />
-                <ClienteTimeline
-                  cliente={crmClienteFicha}
-                  pagos={crmPagos}
-                  notas={crmNotes}
-                  loadingPagos={crmPagosLoading}
-                  loadingNotas={crmNotesLoading}
-                />
+                <div className={era.timelineColumn}>
+                  {crmClienteFicha?.id ? <ClienteTarotistasFavoritos key={crmClienteFicha.id} clientId={crmClienteFicha.id} /> : null}
+                  <ClienteTimeline
+                    cliente={crmClienteFicha}
+                    pagos={crmPagos}
+                    notas={crmNotes}
+                    loadingPagos={crmPagosLoading}
+                    loadingNotas={crmNotesLoading}
+                  />
+                </div>
               </div>
 
               <div className="tc-grid-4">

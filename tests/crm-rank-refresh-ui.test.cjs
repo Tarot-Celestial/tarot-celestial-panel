@@ -14,6 +14,7 @@ const response = body => ({ ok: true, status: 200, text: async () => JSON.string
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 const text = node => typeof node === 'string' || typeof node === 'number' ? String(node) : (node?.children || []).map(text).join('');
 const row = (tree, name) => tree.root.findAllByType('tr').find(item => item.findAllByType('td').length && text(item.findAllByType('td')[0]) === name);
+const rankCellFor = (tree, name) => row(tree, name).findAllByType('td')[tree.root.findAllByType('th').findIndex(cell => text(cell) === 'Rango')];
 const card = tree => tree.root.findAllByType('div').find(item => text(item) === '🏅 Rango mensual del cliente').parent.parent.parent;
 const minuteField = (tree, label) => tree.root.findAllByProps({ className: 'tc-sub' }).find(item => text(item) === label).parent.findByType('input');
 async function open(h, name) {
@@ -45,6 +46,8 @@ async function mount({ first = initial, second = other } = {}) {
     '@/lib/supabase-browser': { supabaseBrowser: () => sb },
     '@/components/ui/KpiCard': { default: blank }, '@/components/crm/RegistrarLlamadaModal': { default: blank },
     '@/components/crm/ClienteSidebar': { default: blank }, '@/components/crm/ClienteTimeline': { default: blank },
+    '@/components/crm/ClienteTarotistasFavoritos': { default: blank },
+    '@/components/crm/ClientReferralsPanel': { default: blank, CRMReferralProgress: blank, useCRMReferrals: () => ({ data: null }) },
     '@/components/crm/PayPalCrmPaymentModal': { default: blank },
     '@/components/crm/PurchaseBenefitReceipt': { default: blank },
     '@/components/global/BrandSwitcher': { getActiveBrand: () => 'celestial' },
@@ -73,8 +76,8 @@ test('server rank refresh updates card, badge and list despite unchanged timesta
   await renderer.act(async () => { assert.equal(await h.refresh(), true); });
   assert.match(text(card(h.tree)), /Bronce.*56,00.*Compras 30 días4/);
   assert.doesNotMatch(text(card(h.tree)), /112,00|Plata/);
-  assert.match(text(row(h.tree, initial.nombre).findAllByType('td')[5]), /Bronce/);
-  assert.match(text(row(h.tree, other.nombre).findAllByType('td')[5]), /Oro/);
+  assert.match(text(rankCellFor(h.tree, initial.nombre)), /Bronce/);
+  assert.match(text(rankCellFor(h.tree, other.nombre)), /Oro/);
   assert.equal(minuteField(h.tree, 'Min free pendientes').props.value, '99');
   assert.equal(minuteField(h.tree, 'Min normales pendientes').props.value, '88');
   assert.equal(h.tree.root.findByProps({ placeholder: 'Escribe una nueva nota del cliente...' }).props.value, 'Borrador todavía sin guardar');
@@ -91,8 +94,8 @@ test('late rank response for the previously visible client changes neither curre
   await open(h, other.nombre);
   await renderer.act(async () => { pending.resolve(response({ ok: true, cliente: canonical })); assert.equal(await refreshing, false); });
   assert.match(text(card(h.tree)), /Oro.*700,00.*Compras 30 días9/);
-  assert.match(text(row(h.tree, initial.nombre).findAllByType('td')[5]), /Plata/);
-  assert.match(text(row(h.tree, other.nombre).findAllByType('td')[5]), /Oro/);
+  assert.match(text(rankCellFor(h.tree, initial.nombre)), /Plata/);
+  assert.match(text(rankCellFor(h.tree, other.nombre)), /Oro/);
   await h.unmount();
 });
 
@@ -105,17 +108,17 @@ test('a newer refresh wins over an older response for the same client', async ()
   await renderer.act(async () => { assert.equal(await h.refresh(), true); });
   await renderer.act(async () => { pending.resolve(response({ ok: true, cliente: initial })); assert.equal(await stale, false); });
   assert.match(text(card(h.tree)), /Bronce.*56,00.*Compras 30 días4/);
-  assert.match(text(row(h.tree, initial.nombre).findAllByType('td')[5]), /Bronce/);
+  assert.match(text(rankCellFor(h.tree, initial.nombre)), /Bronce/);
   await h.unmount();
 });
 
 test('rank refresh clears a removed manual intervention from the result row', async () => {
   const h = await mount({ first: { ...initial, has_manual_override: true, override_type: 'permanent', override_reason: 'Fixture override', rango_intervencion: { id: 'fixture-override', rank: 'plata', intervention_type: 'permanent' } } });
   await open(h, initial.nombre);
-  assert.match(text(row(h.tree, initial.nombre).findAllByType('td')[5]), /Admin/);
+  assert.match(text(rankCellFor(h.tree, initial.nombre)), /Admin/);
   h.snapshots.set(clientId, { ...canonical, rango_intervencion: null });
   await renderer.act(async () => { assert.equal(await h.refresh(), true); });
-  const rankCell = text(row(h.tree, initial.nombre).findAllByType('td')[5]);
+  const rankCell = text(rankCellFor(h.tree, initial.nombre));
   assert.match(rankCell, /Bronce/); assert.doesNotMatch(rankCell, /Admin|Temporal|Plata/);
   await h.unmount();
 });
@@ -125,7 +128,7 @@ test('the server effective rank and its manual intervention stay distinct from a
   h.snapshots.set(clientId, { ...canonical, rango_actual: 'plata', rango_efectivo: 'plata', rango_intervencion: { id: 'fixture-override', rank: 'plata', intervention_type: 'permanent', starts_at: '2026-10-29T00:00:00Z', ends_at: null, reason: 'Fixture assignment' } });
   await renderer.act(async () => { assert.equal(await h.refresh(), true); });
   assert.match(text(card(h.tree)), /Plata.*56,00.*Compras 30 días4/);
-  const rankCell = row(h.tree, initial.nombre).findAllByType('td')[5];
+  const rankCell = rankCellFor(h.tree, initial.nombre);
   assert.match(text(rankCell), /PlataAdmin/);
   assert.match(rankCell.findByProps({ className: 'tc-chip' }).props.title, /Rango efectivo: Plata\nRango automático: Bronce/);
   await h.unmount();

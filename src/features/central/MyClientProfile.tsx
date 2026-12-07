@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase-browser";
+import type { FavoriteTarotist } from "@/lib/client-favorite-tarotists";
 import MyClientSummary from "./MyClientSummary";
 import MyClientNotes from "./MyClientNotes";
 import MyClientPurchases from "./MyClientPurchases";
@@ -56,7 +57,7 @@ type SummaryData = {
   captured_by?: { id?: string | null; display_name?: string | null } | null;
   fidelity_index?: number | null;
   fidelity?: { score: number; level: string; label: string; description: string; stars: number } | null;
-  favorite_tarotists?: Array<{ id: string; tarotist_id: string; name: string; created_at?: string | null }>;
+  favorite_tarotists?: FavoriteTarotist[];
   available_tarotists?: Array<{ id: string; name: string }>;
   notes?: any[];
   interactions?: any[];
