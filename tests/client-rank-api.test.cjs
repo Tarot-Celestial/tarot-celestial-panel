@@ -64,6 +64,7 @@ function fixture(route, options = {}) {
     workers: [{ id: workerId, user_id: userId, role: options.role || 'central', is_active: true, display_name: 'Test central' }],
     crm_clientes: [{ id: clientId, numero_cliente: 789, nombre: 'Synthetic client', telefono: null, rango_actual: 'plata', rango_gasto_mes_anterior: 112, rango_compras_mes_anterior: 8, minutos_free_pendientes: 17, minutos_normales_pendientes: 29 }],
     crm_client_capture_assignments: [{ client_id: clientId, responsible_worker_id: options.unassigned ? id(99) : workerId }],
+    client_favorite_tarotists: options.favorites || [],
     crm_cliente_pagos: Array.from({ length: 4 }, (_, i) => ({ id: id(20 + i), cliente_id: clientId, source_rendimiento_id: id(30 + i), importe: 14, estado: 'completed', created_at: now })),
     rendimiento_llamadas: Array.from({ length: 4 }, (_, i) => ({ id: id(30 + i), cliente_id: clientId, importe: 14, cliente_compra_minutos: true, fecha_hora: now, created_at: now })),
   };
@@ -91,7 +92,11 @@ function fixture(route, options = {}) {
     'next/server': { NextResponse: { json: (body, init = {}) => new Response(JSON.stringify(body), init) } },
     '@supabase/supabase-js': { createClient: () => db },
     '@/lib/server/client-rank-effective': rankModule(),
-    '@/lib/server/auth-fast': { getAuthUserFromRequest: req => ({ data: { user: req.headers.has('authorization') ? { id: userId } : null }, error: null }) },
+    '@/lib/server/auth-fast': {
+      getAuthUserFromRequest: req => ({ data: { user: req.headers.has('authorization') ? { id: userId } : null }, error: null }),
+      getBearerToken: req => req.headers.get('authorization')?.replace(/^Bearer /, '') || '',
+    },
+    '@/lib/server/client-favorite-tarotists': load('src/lib/server/client-favorite-tarotists.ts', {}),
     '@/lib/server/client-fidelity': { calculateClientFidelity: input => ({ score: 1, rank: input.rank }) },
   };
   process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://synthetic.supabase.invalid';
@@ -141,6 +146,21 @@ test('detail ownership and ficha staff role checks still run before any canonica
     const h = fixture(route, options), response = await h.get();
     assert.equal(response.status, 403); assert.equal(h.calls.length, 0);
   }
+});
+
+test('assigned staff see the same saved team and manual favorites in Mis clientes', async () => {
+  const h = fixture(routes[1], { favorites: [
+    { id: id(90), client_id: clientId, tarotist_worker_id: id(92), tarotist: { display_name: 'Zafira' }, created_at: null },
+    { id: id(91), client_id: clientId, tarotist_worker_id: null, manual_name: 'María Luz', created_at: null },
+    { id: id(93), client_id: id(99), tarotist_worker_id: null, manual_name: 'Otra ficha', created_at: null },
+  ] });
+  const response = await h.get();
+  assert.equal(response.status, 200);
+  const { resumen } = await response.json();
+  assert.deepEqual(resumen.favorite_tarotists, [
+    { id: id(90), tarotist_id: id(92), name: 'Zafira', created_at: null },
+    { id: id(91), tarotist_id: null, name: 'María Luz', created_at: null },
+  ]);
 });
 
 test('admin rank totals delegate to the shared deduplicated loader and propagate its failure', async () => {

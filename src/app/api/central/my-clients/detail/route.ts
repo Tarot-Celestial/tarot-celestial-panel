@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { getAuthUserFromRequest } from "@/lib/server/auth-fast";
+import { getBearerToken } from "@/lib/server/auth-fast";
 import { calculateClientFidelity } from "@/lib/server/client-fidelity";
 import { loadCanonicalClientRank } from "@/lib/server/client-rank-effective";
+import { listFavoriteTarotists } from "@/lib/server/client-favorite-tarotists";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,9 +23,11 @@ function adminClient() {
 }
 
 async function authenticatedWorker(req: Request) {
-  const { data, error } = getAuthUserFromRequest(req);
-  if (error || !data.user?.id) return null;
+  const token = getBearerToken(req);
+  if (!token) return null;
   const admin = adminClient();
+  const { data, error } = await admin.auth.getUser(token);
+  if (error || !data.user?.id) return null;
   const { data: workers, error: workerError } = await admin
     .from("workers")
     .select("id, role, display_name, user_id, is_active")
@@ -138,30 +141,12 @@ export async function GET(req: Request) {
       rank: effectiveRank.effective,
     });
 
-    const { data: availableTarotists, error: tarotistsError } = await admin
-      .from("workers")
-      .select("id, display_name, role, is_active")
-      .eq("role", "tarotista")
-      .eq("is_active", true)
-      .order("display_name", { ascending: true });
+    const [{ data: availableTarotists, error: tarotistsError }, savedFavorites] = await Promise.all([
+      admin.from("workers").select("id, display_name, role, is_active")
+        .eq("role", "tarotista").eq("is_active", true).order("display_name", { ascending: true }),
+      listFavoriteTarotists(admin, id).catch(() => []),
+    ]);
     if (tarotistsError) throw tarotistsError;
-
-    let savedFavorites: any[] = [];
-    const favoriteResult = await admin
-      .from("client_favorite_tarotists")
-      .select("id, client_id, tarotist_worker_id, created_at")
-      .eq("client_id", id)
-      .order("created_at", { ascending: true });
-
-    if (!favoriteResult.error) {
-      const nameById = new Map((availableTarotists || []).map((row: any) => [String(row.id), String(row.display_name || "Tarotista")]));
-      savedFavorites = (favoriteResult.data || []).map((row: any) => ({
-        id: row.id,
-        tarotist_id: row.tarotist_worker_id,
-        name: nameById.get(String(row.tarotist_worker_id)) || "Tarotista",
-        created_at: row.created_at,
-      }));
-    }
 
     return NextResponse.json({
       ok: true,

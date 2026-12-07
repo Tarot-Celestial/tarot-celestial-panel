@@ -7,6 +7,23 @@
 .root :global(.tc-btn):hover:not(:disabled) { border-color:#d8b875; }
 .root :global(.tc-btn):focus-visible,.root :global(.tc-input):focus-visible { outline:2px solid #e7c98b; outline-offset:3px; }
 .overview { display:grid; grid-template-columns:minmax(260px,340px) minmax(0,1fr); gap:14px; margin-bottom:14px; align-items:start; }
+.timelineColumn { display:grid; gap:12px; min-width:0; }
+.favoriteCard { display:grid; gap:10px; min-width:0; }
+.favoriteCard p { margin:0; font-size:12px; }
+.favoriteHeader { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+.favoriteHeader h2 { display:flex; align-items:center; gap:8px; margin:0; font-size:16px; }
+.favoriteHeader h2 svg { color:#e7c98b; flex:none; }
+.favoriteButton { display:inline-flex; align-items:center; gap:6px; }
+.favoriteList { display:flex; flex-wrap:wrap; gap:8px; list-style:none; margin:0; padding:0; }
+.favoriteChip { display:flex; align-items:center; flex-wrap:wrap; gap:8px; max-width:100%; padding:2px 3px 2px 10px; border:1px solid #d8b87555; border-radius:12px; background:#d8b87512; color:#f4e3bf; font-size:13px; overflow-wrap:anywhere; }
+.favoriteChip small { color:#d5c6e1; }
+.favoriteRemove { display:grid; place-items:center; width:30px; height:30px; border:0; border-radius:8px; background:transparent; color:inherit; cursor:pointer; }
+.favoriteRemove:hover:not(:disabled) { background:#ffffff15; }
+.favoriteRemove:focus-visible { outline:2px solid #e7c98b; }
+.favoriteForm { display:flex; align-items:end; flex-wrap:wrap; gap:8px; }
+.favoriteForm label { flex:1 1 175px; min-width:0; }
+.favoriteForm :global(.tc-input) { display:block; width:100%; margin-top:4px; color-scheme:dark; }
+.favoriteError { color:#ffc1c7; }
 .eyebrow { color:#dcc18a; text-transform:uppercase; letter-spacing:.12em; font-size:10px; font-weight:800; margin-bottom:10px; }
 .benefits { margin-top:14px; padding:16px; border:1px solid #cdb47750; border-radius:16px; background:linear-gradient(125deg,#c8a75f12,#8a67b512); color:#eee8dd; }
 .benefits p { font-size:12px; color:#c8c2d0; line-height:1.5; margin:8px 0; }
