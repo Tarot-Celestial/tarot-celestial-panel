@@ -36,6 +36,7 @@ import {
 const sb = supabaseClienteBrowser();
 
 type LoginMode = "password" | "setup";
+type RegistrationChannel = "email" | "sms";
 
 function getRedirectPath() { return clientDestination(window.location.search); }
 
@@ -56,6 +57,8 @@ export default function ClienteLoginPage() {
   const [name, setName] = useState("");
   const [surname, setSurname] = useState("");
   const [email, setEmail] = useState("");
+  const [registrationChannel, setRegistrationChannel] = useState<RegistrationChannel>("email");
+  const [smsAvailable, setSmsAvailable] = useState(false);
   const [challengeId, setChallengeId] = useState("");
   const [verificationCode, setVerificationCode] = useState("");
 
@@ -69,6 +72,19 @@ export default function ClienteLoginPage() {
       if (data.session?.user) router.replace(getRedirectPath());
     });
   }, [router]);
+
+  useEffect(() => {
+    if (mode !== "setup") return;
+    const request = new AbortController();
+    void fetch("/api/cliente/auth/register/start", { cache: "no-store", signal: request.signal })
+      .then(async response => response.ok && (await response.json()).sms_available === true)
+      .then(available => { if (!request.signal.aborted) setSmsAvailable(available); })
+      .catch(() => { if (!request.signal.aborted) setSmsAvailable(false); });
+    return () => request.abort();
+  }, [mode]);
+
+  const channel = registrationChannel === "sms" && (smsAvailable || challengeId) ? "sms" : "email";
+  const confirmingRegistration = mode === "setup" && Boolean(challengeId);
 
   function updateMode(nextMode: LoginMode) {
     if (loading || nextMode === mode) return;
@@ -118,19 +134,24 @@ export default function ClienteLoginPage() {
 
   async function createFirstAccessPassword() {
     if (loading || !validatePhone()) return;
-    if (name.trim().length < 2 || !email.includes("@")) { setMsg("Escribe tu nombre y un correo válido."); return; }
-    if (createPassword.length < 8) { setMsg("La contraseña debe tener al menos 8 caracteres."); return; }
-    if (createPassword !== createPasswordConfirm) { setMsg("Las contraseñas no coinciden."); return; }
+    if (challengeId) {
+      if (!/^\d{6}$/.test(verificationCode)) { setMsg("Escribe el código de seis dígitos."); return; }
+      if (createPassword.length < 8) { setMsg("La contraseña debe tener al menos 8 caracteres."); return; }
+      if (createPassword !== createPasswordConfirm) { setMsg("Las contraseñas no coinciden."); return; }
+    } else {
+      if (name.trim().length < 2) { setMsg("Escribe tu nombre."); return; }
+      if (channel === "email" && !email.includes("@")) { setMsg("Escribe un correo válido."); return; }
+    }
     try {
       setLoading(true); setMsg("");
       const endpoint = challengeId ? "complete" : "start";
       const payload = challengeId
         ? { challenge_id: challengeId, code: verificationCode, password: createPassword, password_confirm: createPasswordConfirm }
-        : { name, surname, email, phone: phoneDigits, country: countryCode, source: new URLSearchParams(window.location.search).get("source") };
+        : { name, surname, email: channel === "email" ? email : undefined, phone: phoneDigits, country: countryCode, channel, source: new URLSearchParams(window.location.search).get("source") };
       const res = await fetch(`/api/cliente/auth/register/${endpoint}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.ok) throw new Error(json?.error || "REGISTRATION_UNAVAILABLE");
-      if (!challengeId) { setChallengeId(json.challenge_id); setMsg("Te hemos enviado un código a tu correo. Escríbelo para completar el registro."); return; }
+      if (!challengeId) { setChallengeId(json.challenge_id); return; }
       const { error } = await sb.auth.signInWithPassword({ email: String(json.alias_email), password: createPassword });
       if (error) throw error;
       router.replace(getRedirectPath());
@@ -176,6 +197,7 @@ export default function ClienteLoginPage() {
       </div>
 
       <form className={styles.form} onSubmit={submitCurrentMode} noValidate>
+        {!confirmingRegistration ? <>
         <div className={styles.field}>
           <label className={styles.label} htmlFor="client-country">País</label>
           <div className={styles.selectShell}>
@@ -201,7 +223,7 @@ export default function ClienteLoginPage() {
             <ChevronDown className={styles.chevron} size={17} aria-hidden="true" />
           </div>
         </div>
-
+        </> : null}
         <div className={styles.field}>
           <label className={styles.label} htmlFor="client-phone">Teléfono</label>
           <div className={`${styles.phoneShell} ${phoneError ? styles.invalid : ""}`}>
@@ -264,12 +286,7 @@ export default function ClienteLoginPage() {
           </div>
         ) : (
           <div key="setup-mode" className={styles.modePanel} role="tabpanel">
-            <div className={styles.note}>
-              <Sparkles size={16} />
-              <span>Crea tu cuenta para acceder a tu espacio. Verificaremos tu correo para proteger tu acceso.</span>
-            </div>
-
-
+            {!challengeId ? <>
             <div className={styles.field}>
               <label className={styles.label} htmlFor="register-name">Nombre</label>
               <div className={styles.inputShell}><input id="register-name" className={styles.input} autoComplete="given-name" value={name} maxLength={80} onChange={event => setName(event.target.value)} disabled={loading || Boolean(challengeId)} /></div>
@@ -278,10 +295,26 @@ export default function ClienteLoginPage() {
               <label className={styles.label} htmlFor="register-surname">Apellidos (opcional)</label>
               <div className={styles.inputShell}><input id="register-surname" className={styles.input} autoComplete="family-name" value={surname} maxLength={100} onChange={event => setSurname(event.target.value)} disabled={loading || Boolean(challengeId)} /></div>
             </div>
+            {smsAvailable ? <fieldset className={styles.registrationChannels} disabled={loading}>
+              <legend className={styles.label}>¿Dónde quieres recibir el código?</legend>
+              <div>
+                <label><input type="radio" name="registration-channel" checked={channel === "sms"} onChange={() => { setRegistrationChannel("sms"); setMsg(""); }} /> SMS</label>
+                <label><input type="radio" name="registration-channel" checked={channel === "email"} onChange={() => { setRegistrationChannel("email"); setMsg(""); }} /> Correo electrónico</label>
+              </div>
+            </fieldset> : null}
+            {channel === "email" ? (
             <div className={styles.field}>
               <label className={styles.label} htmlFor="register-email">Correo electrónico</label>
               <div className={styles.inputShell}><input id="register-email" className={styles.input} type="email" autoComplete="email" value={email} maxLength={254} onChange={event => setEmail(event.target.value)} disabled={loading || Boolean(challengeId)} /></div>
               <span className={styles.help}>Te enviaremos un código para confirmar que este correo es tuyo.</span>
+            </div>
+            ) : <p className={styles.help}>Te enviaremos un SMS al número que has escrito.</p>}
+            </> : <>
+            <div className={styles.field}>
+              <label className={styles.label} htmlFor="register-code">Código de seis dígitos</label>
+              <span id="register-code-help" className={styles.help} role="status">{channel === "sms" ? "Te enviamos un SMS al " + phone + "." : "Te enviamos un correo a " + email + "."}</span>
+              <div className={styles.inputShell}><input id="register-code" className={styles.input} inputMode="numeric" autoComplete="one-time-code" aria-describedby="register-code-help" autoFocus value={verificationCode} maxLength={6} onChange={event => setVerificationCode(event.target.value.replace(/\D/g, ""))} disabled={loading} /></div>
+              <button type="button" className={styles.linkButton} disabled={loading} onClick={() => { setChallengeId(""); setVerificationCode(""); setMsg(""); }}>Cambiar datos o solicitar otro código</button>
             </div>
             <PasswordField id="client-new-password" label="Crea tu contraseña" value={createPassword} visible={showCreatePassword} setVisible={setShowCreatePassword} onChange={(value) => { setCreatePassword(value); if (msg) setMsg(""); }} loading={loading} placeholder="Mínimo 8 caracteres" />
             <div className={styles.passwordGuide} data-valid={createPassword.length >= 8 ? "true" : "false"}>
@@ -289,15 +322,10 @@ export default function ClienteLoginPage() {
               <span><i /> Solo tú podrás usarla</span>
             </div>
             <PasswordField id="client-confirm-password" label="Repite la contraseña" value={createPasswordConfirm} visible={showCreateConfirm} setVisible={setShowCreateConfirm} onChange={(value) => { setCreatePasswordConfirm(value); if (msg) setMsg(""); }} loading={loading} placeholder="Vuelve a escribirla" />
-
-            {challengeId ? <div className={styles.field}>
-              <label className={styles.label} htmlFor="register-code">Código de tu correo</label>
-              <div className={styles.inputShell}><input id="register-code" className={styles.input} inputMode="numeric" autoComplete="one-time-code" value={verificationCode} maxLength={6} onChange={event => setVerificationCode(event.target.value.replace(/\D/g, ""))} disabled={loading} /></div>
-              <button type="button" className={styles.linkButton} disabled={loading} onClick={() => { setChallengeId(""); setVerificationCode(""); setMsg(""); }}>Cambiar datos o solicitar otro código</button>
-            </div> : null}
+            </>}
             <button type="submit" className={styles.primaryButton} disabled={loading}>
               {loading ? <LoaderCircle className={styles.spinner} size={18} /> : <Sparkles size={18} />}
-              {loading ? "Comprobando..." : challengeId ? "Verificar y entrar" : "REGISTRARSE"}
+              {loading ? "Comprobando..." : challengeId ? "Verificar y entrar" : "Enviar código"}
               {!loading ? <ArrowRight size={17} /> : null}
             </button>
             <button type="button" className={styles.linkButton} disabled={loading} onClick={() => router.push(clientRecoveryHref(window.location.search))}>Ya soy cliente: recuperar o activar acceso</button>

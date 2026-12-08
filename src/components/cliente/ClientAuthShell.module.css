@@ -426,6 +426,12 @@
 .tabActive .tabIcon { color: #2a1a08; border-color: rgba(60,37,8,.14); background: rgba(255,255,255,.24); }
 
 .field { display: grid; gap: 7px; }
+.registrationChannels { margin: 0; padding: 0; border: 0; min-width: 0; }
+.registrationChannels legend { padding: 0; }
+.registrationChannels > div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 7px; }
+.registrationChannels label { display: inline-flex; flex: 1 1 145px; align-items: center; gap: 8px; min-height: 44px; padding: 8px 11px; border: 1px solid rgba(255,249,239,.18); border-radius: 12px; color: #fff9ef; font-size: 13px; cursor: pointer; }
+.registrationChannels label:has(input:checked) { border-color: var(--auth-gold); background: rgba(229,189,104,.09); }
+.registrationChannels input { accent-color: var(--auth-gold); }
 .labelRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .label {
   color: rgba(255,249,239,.82);

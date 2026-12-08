@@ -1,6 +1,7 @@
 import { createHmac, randomInt, randomUUID } from "node:crypto";
-import { adminSupabase, findAuthUserByAliasEmail } from "@/lib/server/cliente-auth-password";
+import { adminSupabase, buildClienteAliasEmail, findAuthUserByAliasEmail } from "@/lib/server/cliente-auth-password";
 import { sendEmailVerification } from "@/lib/server/cliente-whatsapp-auth";
+import { registrationSmsAvailable, reportRegistrationSmsVerified, sendRegistrationSms } from "@/lib/server/cliente-registration-sms";
 import { COUNTRY_OPTIONS } from "@/lib/countries";
 
 export class RegistrationError extends Error {
@@ -24,8 +25,7 @@ async function recoverOrphan(admin: ReturnType<typeof adminSupabase>, user: any,
   ]);
   if (clients.error || workers.error) throw new Error("REGISTRATION_UNAVAILABLE");
   if (clients.data?.length || workers.data?.length) throw new RegistrationError("REGISTRATION_ACCOUNT_EXISTS", 409);
-  // The new email code has already been verified and the database serializes
-  // attempts by email. Metadata alone changes here; no password changes yet.
+  // The new code has been verified and the database serializes attempts by login identity.
   const updated = await admin.auth.admin.updateUserById(user.id, { app_metadata: { ...user.app_metadata, registration_id: id, registration_origin: REGISTRATION_ORIGIN } });
   if (updated.error || !updated.data.user) throw new Error("REGISTRATION_UNAVAILABLE");
   return updated.data.user;
@@ -49,13 +49,15 @@ async function finishPassword(admin: ReturnType<typeof adminSupabase>, id: strin
 export function registrationProfile(body: any) {
   const name = String(body?.name || "").trim();
   const surname = String(body?.surname || "").trim();
+  const channel = body?.channel ?? "email";
+  if (channel !== "email" && channel !== "sms") throw new RegistrationError("DATOS_INCOMPLETOS");
   const email = String(body?.email || "").trim().toLowerCase();
   const phone = String(body?.phone || "").replace(/^\+/, "");
   const country = COUNTRY_OPTIONS.find((item) => item.code === body?.country);
   if (name.length < 2 || name.length > 80 || surname.length > 100 || /[<>\r\n]/.test(name + surname)) throw new RegistrationError("NAME_INVALID");
-  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.endsWith(".local")) throw new RegistrationError("EMAIL_INVALIDO");
   if (!country || !/^[1-9]\d{6,14}$/.test(phone) || !phone.startsWith(country.dialCode.slice(1))) throw new RegistrationError("TELEFONO_INVALIDO");
-  return { name, surname, email, phone, country: country.label, source: body?.source === "instagram" ? "instagram" : "web" };
+  if (channel === "email" && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.endsWith(".local"))) throw new RegistrationError("EMAIL_INVALIDO");
+  return { name, surname, email: channel === "sms" ? buildClienteAliasEmail(phone) : email, channel, phone, country: country.label, source: body?.source === "instagram" ? "instagram" : "web" };
 }
 
 function digest(value: string) {
@@ -77,6 +79,8 @@ function resultOrError(data: any, error: any) {
 
 export async function startRegistration(body: any, request: Request) {
   const profile = registrationProfile(body);
+  const sms = profile.channel === "sms";
+  if (sms && !registrationSmsAvailable()) throw new RegistrationError("REGISTRATION_SMS_UNAVAILABLE", 503);
   const admin = adminSupabase();
   const id = randomUUID();
   const code = String(randomInt(100000, 1000000));
@@ -85,14 +89,21 @@ export async function startRegistration(body: any, request: Request) {
   const { data, error } = await admin.rpc("tc_client_registration_start", {
     p_id: id, p_profile: profile, p_code_hash: registrationCodeHash(id, code), p_ip_hash: digest(`registration-ip:${ip}`),
   });
-  resultOrError(data, error);
+  const started = resultOrError(data, error);
+  let smsSid: string | null = null;
   try {
-    await sendEmailVerification(profile.email, code, profile.name);
+    if (sms) smsSid = await sendRegistrationSms(profile.phone, code, started.replaces_sms_sid);
+    else await sendEmailVerification(profile.email, code, profile.name);
   } catch {
     await admin.from("tc_client_registration_challenges").update({ state: "failed" }).eq("id", id);
-    throw new RegistrationError("REGISTRATION_EMAIL_UNAVAILABLE", 503);
+    throw new RegistrationError(sms ? "REGISTRATION_SMS_UNAVAILABLE" : "REGISTRATION_EMAIL_UNAVAILABLE", 503);
   }
-  return { ok: true, challenge_id: id };
+  if (smsSid) {
+    const saved = await admin.from("tc_client_registration_challenges")
+      .update({ profile: { ...profile, sms_verification_sid: smsSid } }).eq("id", id).eq("state", "pending");
+    if (saved.error) console.warn("REGISTRATION_SMS_FEEDBACK_UNAVAILABLE");
+  }
+  return { ok: true, challenge_id: id, channel: profile.channel };
 }
 
 export async function completeRegistration(body: any) {
@@ -111,12 +122,14 @@ export async function completeRegistration(body: any) {
     return { ok: true, alias_email: current.email, created: false };
   }
   const profile = current.profile;
+  const verifiedPhone = profile.channel === "sms" ? profile.phone : null;
   // A failed prior attempt may have created Auth without CRM. Only accounts
-  // marked by this trusted service can be recovered after fresh email proof.
+  // marked by this trusted service can be recovered after a fresh verified code.
   let authUser = current.auth_user_id ? (await admin.auth.admin.getUserById(current.auth_user_id)).data.user : null;
   if (!authUser) {
     const created = await admin.auth.admin.createUser({
       email: profile.email, password: randomUUID() + randomUUID(), email_confirm: true,
+      ...(verifiedPhone ? { phone: "+" + verifiedPhone, phone_confirm: true } : {}),
       app_metadata: { registration_id: id, registration_origin: REGISTRATION_ORIGIN }, user_metadata: { display_name: profile.name },
     });
     authUser = created.data.user;
@@ -125,11 +138,15 @@ export async function completeRegistration(body: any) {
       authUser = await recoverOrphan(admin, existing, profile.email, id);
     }
   }
-  if (!authUser || authUser.app_metadata?.registration_id !== id || authUser.email?.toLowerCase() !== profile.email || !authUser.email_confirmed_at) throw new RegistrationError("REGISTRATION_ACCOUNT_EXISTS", 409);
+  if (!authUser || authUser.app_metadata?.registration_id !== id || authUser.email?.toLowerCase() !== profile.email || !authUser.email_confirmed_at ||
+    (verifiedPhone && (!authUser.phone_confirmed_at || String(authUser.phone || "").replace(/^\+/, "") !== verifiedPhone))) {
+    throw new RegistrationError("REGISTRATION_ACCOUNT_EXISTS", 409);
+  }
   const saved = await admin.from("tc_client_registration_challenges").update({ auth_user_id: authUser.id }).eq("id", id).eq("lease_id", lease).select("id").maybeSingle();
   if (saved.error || !saved.data) throw new RegistrationError("REGISTRATION_IN_PROGRESS", 409);
   const completed = await admin.rpc("tc_client_registration_complete", { p_id: id, p_lease: lease, p_auth_user_id: authUser.id });
   const final = resultOrError(completed.data, completed.error);
   await finishPassword(admin, id, lease, authUser.id, final.cliente_id, profile.email, password);
+  if (verifiedPhone) await reportRegistrationSmsVerified(profile.sms_verification_sid);
   return { ok: true, alias_email: profile.email, created: true };
 }
