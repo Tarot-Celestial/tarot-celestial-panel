@@ -4,6 +4,13 @@ const fs = require('node:fs'), path = require('node:path'), vm = require('node:v
 const { PGlite } = require('@electric-sql/pglite');
 const { randomUUID } = require('node:crypto');
 function load(file, mocks = {}, globals = {}) {
+  if(file==='src/lib/server/cliente-registration.ts') mocks={
+    '@/lib/server/cliente-registration-sms':{
+      registrationSmsAvailable:()=>false,
+      reportRegistrationSmsVerified:async()=>{},
+    },
+    ...mocks,
+  };
   const exports = {};
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,esModuleInterop:true,jsx:ts.JsxEmit.ReactJSX}}).outputText,
     {exports,require:name => Object.hasOwn(mocks,name)?mocks[name]:require(name),process:{env:{NEXT_PUBLIC_SUPABASE_URL:'https://test.invalid',NEXT_PUBLIC_SUPABASE_ANON_KEY:'test',SUPABASE_SERVICE_ROLE_KEY:'test-only'}}, Request,Response,URL,URLSearchParams,console,...globals});
@@ -77,6 +84,46 @@ test('registration validates canonical international numbers and treats source o
   const body={name:'Ana',surname:'Luz',email:' ANA@example.test ',phone:'541155555555',country:'AR',source:'instagram',auth_user_id:'victim',role:'admin'};
   const valid=mod.registrationProfile(body);assert.equal(valid.email,'ana@example.test');assert.equal(valid.country,'Argentina');assert.equal(valid.source,'instagram');assert.equal(valid.auth_user_id,undefined);
   for(const patch of [{name:'<img>'},{email:'cliente-123@auth.tarotcelestial.local'},{phone:'34600000000'},{phone:'54xx'}]) assert.throws(()=>mod.registrationProfile({...body,...patch}));
+});
+
+test('SMS signup sends only to the supplied phone and accepts neither a spoofed email nor a raw OTP in the database', async()=>{
+  const phone='34612345000', smsSid='VE'+'a'.repeat(32);
+  let send, challenge, metadata;
+  const query={eq:()=>query,update:value=>{metadata=value;return query;}};
+  const mod=load('src/lib/server/cliente-registration.ts',{
+    '@/lib/server/cliente-auth-password':{
+      buildClienteAliasEmail:digits=>'cliente-'+digits+'@auth.tarotcelestial.local',
+      adminSupabase:()=>({rpc:async(_,args)=>{challenge=args;return {data:{ok:true},error:null};},from:()=>query}),
+    },
+    '@/lib/server/cliente-whatsapp-auth':{sendEmailVerification:async()=>{throw Error('wrong delivery channel');}},
+    '@/lib/server/cliente-registration-sms':{registrationSmsAvailable:()=>true,sendRegistrationSms:async(digits,code)=>{send={digits,code};return smsSid;}},
+    '@/lib/countries':{COUNTRY_OPTIONS:[{code:'ES',dialCode:'+34',label:'España'}]},
+  });
+  const result=await mod.startRegistration({channel:'sms',phone,country:'ES',name:'Ana',email:'other@example.test'},new Request('https://local/api'));
+  assert.equal(result.channel,'sms');
+  assert.equal(send.digits,phone);
+  assert.match(send.code,/^\d{6}$/);
+  assert.equal(challenge.p_code_hash,mod.registrationCodeHash(result.challenge_id,send.code));
+  assert.equal(challenge.p_profile.email,'cliente-'+phone+'@auth.tarotcelestial.local');
+  assert.doesNotMatch(JSON.stringify(challenge),/other@example.test/);
+  assert.equal(metadata.profile.sms_verification_sid,smsSid);
+});
+
+test('dedicated Verify request uses the SMS channel and handles a disabled provider', async()=>{
+  const sent=[];
+  const credentials={TWILIO_REGISTRATION_VERIFY_SERVICE_SID:'VA'+'1'.repeat(32),TWILIO_ACCOUNT_SID:'test-account',TWILIO_AUTH_TOKEN:'test-token'};
+  const receive=ok=>load('src/lib/server/cliente-registration-sms.ts',{},{
+    process:{env:credentials},AbortSignal,URLSearchParams,Buffer,
+    fetch:async(url,params)=>{sent.push({url,params});return Response.json(ok?{status:'pending',channel:'sms',sid:'VE'+'2'.repeat(32)}:{code:60223},{status:ok?201:400});},
+  });
+  const previousSid='VE'+'1'.repeat(32);
+  assert.equal(await receive(true).sendRegistrationSms('34612345000','123456',previousSid),'VE'+'2'.repeat(32));
+  assert.ok(sent[0].url.endsWith('/'+previousSid));
+  assert.equal(sent[0].params.body.get('Status'),'canceled');
+  assert.equal(sent[1].params.body.get('Channel'),'sms');
+  assert.equal(sent[1].params.body.get('To'),'+34612345000');
+  assert.equal(sent[1].params.body.get('CustomCode'),'123456');
+  await assert.rejects(receive(false).sendRegistrationSms('34612345000','123456'),/REGISTRATION_SMS_UNAVAILABLE/);
 });
 
 test('registration recovers only its own Auth attempt and never changes a previously existing password', async () => {
@@ -156,6 +203,8 @@ test('SQL registration is atomic, duplicate-safe, rate-limited and inaccessible 
     grant all on all tables in schema public to service_role;`);
   const migration=fs.readdirSync(path.join(__dirname,'../supabase/migrations')).find(name=>name.endsWith('_client_verified_registration.sql'));
   await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations',migration),'utf8'));
+  const smsMigration=fs.readdirSync(path.join(__dirname,'../supabase/migrations')).find(name=>name.endsWith('_cliente_registration_sms.sql'));
+  await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations',smsMigration),'utf8'));
   const hash='a'.repeat(64);
   const profile=(suffix='1')=>({name:'Ana',surname:'Luz',email:`ana${suffix}@example.test`,phone:`54115555555${suffix}`,country:'Argentina',source:'instagram'});
   const start=async(id,p,ip=randomUUID())=>(await db.query('select public.tc_client_registration_start($1,$2,$3,$4) result',[id,p,hash,ip])).rows[0].result;
@@ -192,10 +241,32 @@ test('SQL registration is atomic, duplicate-safe, rate-limited and inaccessible 
     });
     await t.test('two verified challenges for the same phone produce one CRM record',async()=>{
       const a=randomUUID(),b=randomUUID(),la=randomUUID(),lb=randomUUID(),ua=randomUUID(),ub=randomUUID();
-      await start(a,profile('4'));await start(b,{...profile('5'),phone:profile('4').phone});
+      const phone=profile('4').phone;
+      assert.equal((await start(a,profile('4'))).ok,true);
+      assert.equal((await start(b,{...profile('5'),channel:'sms',phone,email:'cliente-'+phone+'@auth.tarotcelestial.local'})).ok,true);
       await claim(a,la);await claim(b,lb);
       await db.query('update public.tc_client_registration_challenges set auth_user_id=$2 where id=$1',[a,ua]);await db.query('update public.tc_client_registration_challenges set auth_user_id=$2 where id=$1',[b,ub]);
       assert.equal((await finish(a,la,ua)).ok,true);assert.equal((await finish(b,lb,ub)).error,'REGISTRATION_ACCOUNT_EXISTS');
+    });
+    await t.test('confirmed SMS creates a single CRM ficha with the registered number and a blank contact email',async()=>{
+      const id=randomUUID(),lease=randomUUID(),user=randomUUID(),phone='34612345000';
+      const p={name:'Ana',surname:'',channel:'sms',phone,email:'cliente-'+phone+'@auth.tarotcelestial.local',country:'España',source:'web'};
+      assert.equal((await start(id,p)).ok,true);
+      assert.equal((await claim(id,lease)).ok,true);
+      await db.query('update public.tc_client_registration_challenges set auth_user_id=$2 where id=$1',[id,user]);
+      const result=await finish(id,lease,user);
+      assert.equal(result.ok,true);
+      assert.deepEqual((await db.query('select telefono,telefono_normalizado,email from public.crm_clientes where id=$1',[result.cliente_id])).rows,
+        [{telefono:phone,telefono_normalizado:phone,email:null}]);
+    });
+    await t.test('resending SMS disables the previous code and retains the provider reference for cancellation',async()=>{
+      const oldId=randomUUID(),newId=randomUUID(),phone='34612345001',sid='VE'+'1'.repeat(32);
+      const p={name:'Ana',channel:'sms',phone,email:'cliente-'+phone+'@auth.tarotcelestial.local',country:'España'};
+      assert.equal((await start(oldId,p)).ok,true);
+      await db.query("update public.tc_client_registration_challenges set created_at=now()-interval '2 minutes', profile=profile || jsonb_build_object('sms_verification_sid',$2::text) where id=$1",[oldId,sid]);
+      assert.equal((await start(newId,p)).replaces_sms_sid,sid);
+      assert.equal((await claim(oldId,randomUUID())).error,'OTP_EXPIRED');
+      assert.equal((await claim(newId,randomUUID())).ok,true);
     });
     await t.test('email throttling prevents repeated verification sends',async()=>{
       const p=profile('6');assert.equal((await start(randomUUID(),p)).ok,true);assert.equal((await start(randomUUID(),p)).error,'REGISTRATION_RATE_LIMIT');
@@ -226,7 +297,7 @@ test('SQL registration is atomic, duplicate-safe, rate-limited and inaccessible 
   } finally { await db.close(); }
 });
 
-test('Instagram registration UI verifies the email and enters the Oracle after creating a new account', async () => {
+for (const channel of ['email','sms']) test('Instagram registration UI chooses '+channel+' and enters the Oracle after creating a new account', async () => {
   const React=require('react'), renderer=require('react-test-renderer');const {act}=renderer;
   const entry=load('src/lib/client-entry.ts');
   let destination, signedIn, payloads=[];
@@ -240,20 +311,28 @@ test('Instagram registration UI verifies the email and enters the Oracle after c
     '@/lib/supabase-browser':{supabaseClienteBrowser:()=>({auth:{getSession:async()=>({data:{session:null}}),signInWithPassword:async data=>{signedIn=data;return {error:null}}}})},
     '@/lib/countries':{COUNTRY_OPTIONS:[country],DEFAULT_COUNTRY_CODE:'ES',getCountryByCode:()=>country,guessDefaultCountry:()=>country,normalizeLocalPhone:x=>x,buildInternationalPhone:(_,value)=>'+34'+value},
     '@/lib/client-auth-ui':{countryFlag:()=>'',friendlyAuthError:error=>error.message,localPhoneMaxLength:()=>9,validateLocalPhone:(_,phone)=>phone.length===9?'':'invalid'},
-  },{window:{location:{search:'?next=oraculo&source=instagram'}},fetch:async(url,options)=>{
+  },{AbortController,window:{location:{search:'?next=oraculo&source=instagram'}},fetch:async(url,options)=>{
+    if(!options.method) return {ok:true,json:async()=>({sms_available:true})};
     payloads.push({url,body:JSON.parse(options.body)});
     return {ok:true,json:async()=>url.endsWith('/start')?{ok:true,challenge_id:'test-challenge'}:{ok:true,alias_email:'ana@example.test'}};
   }}).default;
   let view;
   await act(async()=>{view=renderer.create(React.createElement(Login))});
-  assert.match(JSON.stringify(view.toJSON()),/REGISTRARSE/);
-  for(const [id,value] of [['client-phone','600000000'],['register-name','Ana'],['register-email','ana@example.test'],['client-new-password','good-password'],['client-confirm-password','good-password']]) {
+  assert.match(JSON.stringify(view.toJSON()),/Enviar código/);
+  if(channel==='sms') await act(async()=>view.root.findAllByProps({name:'registration-channel'})[0].props.onChange());
+  const firstFields=[['client-phone','600000000'],['register-name','Ana']];
+  if(channel==='email') firstFields.push(['register-email','ana@example.test']);
+  for(const [id,value] of firstFields) {
     await act(async()=>view.root.findAllByType('input').find(input=>input.props.id===id).props.onChange({target:{value}}));
   }
   await act(async()=>view.root.findByType('form').props.onSubmit({preventDefault(){}}));
   assert.equal(payloads[0].body.source,'instagram');assert.equal(payloads[0].body.phone,'34600000000');assert.equal(payloads[0].body.password,undefined);
-  assert.equal(view.root.findByProps({id:'register-email'}).props.disabled,true);
-  await act(async()=>view.root.findByProps({id:'register-code'}).props.onChange({target:{value:'123456'}}));
+  assert.equal(payloads[0].body.channel,channel);
+  assert.equal(payloads[0].body.email,channel==='sms'?undefined:'ana@example.test');
+  assert.equal(view.root.findAllByProps({id:'register-email'}).length,0);
+  for(const [id,value] of [['register-code','123456'],['client-new-password','good-password'],['client-confirm-password','good-password']]) {
+    await act(async()=>view.root.findAllByType('input').find(input=>input.props.id===id).props.onChange({target:{value}}));
+  }
   await act(async()=>view.root.findByType('form').props.onSubmit({preventDefault(){}}));
   assert.equal(payloads[1].body.code,'123456');assert.equal(signedIn.email,'ana@example.test');assert.equal(destination,'/cliente/oraculo');
   act(()=>view.unmount());
