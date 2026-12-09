@@ -303,9 +303,11 @@ test('the real web and Central purchase paths record raffle numbers on the same 
     id uuid primary key default gen_random_uuid(), raffle_id uuid references raffles(id),
     selected_at timestamptz, confirmed_at timestamptz, simulation_only boolean default false
   );`);
-  const migration = fs.readdirSync(path.join(__dirname,'../supabase/migrations'))
-    .find(filename => filename.endsWith('_purchase_raffle_campaign.sql'));
-  await db.exec(read(`../supabase/migrations/${migration}`));
+  const migrations = fs.readdirSync(path.join(__dirname,'../supabase/migrations'));
+  for (const suffix of ['_purchase_raffle_campaign.sql', '_purchase_raffle_level_one_from_one_euro.sql']) {
+    const migration = migrations.find(filename => filename.endsWith(suffix));
+    await db.exec(read(`../supabase/migrations/${migration}`));
+  }
   const raffle = id(sequence++);
   await db.query("insert into raffles(id,title,status,created_by_worker_id) values($1,'Sorteo de la prueba','active',$2)",[raffle,id(1)]);
   const dates = await scalar(`select jsonb_build_object(
@@ -328,14 +330,14 @@ test('the real web and Central purchase paths record raffle numbers on the same 
     from crm_client_notes n join raffle_entries e on e.purchase_payment_id::text=n.event_data->>'payment_id'
     where n.cliente_id=$1 and n.event_type=$2 and e.client_id=$1::uuid`,[client,noteType]);
   assert.equal(await scalar('select count(*)::int v from raffle_entries where purchase_payment_id is not null and client_id=$1',[walkIn.client]),0);
-  const manual = newPurchase(walkIn,{forma_pago:'otros',importe:39,purchase_benefits:{oracle_credits:0,roulette_level:null,roulette_spins:0}});
+  const manual = newPurchase(walkIn,{forma_pago:'otros',importe:1,purchase_benefits:{oracle_credits:0,roulette_level:null,roulette_spins:0}});
   const registered = await register(manual);
   assert.equal((await register(manual)).duplicate_prevented,true);
-  assert.equal(await scalar("select purchase_level::int v from raffle_purchase_awards where payment_id=$1",[registered.payment.id]),2);
+  assert.equal(await scalar("select purchase_level::int v from raffle_purchase_awards where payment_id=$1",[registered.payment.id]),1);
   assert.equal(await scalar("select purchase_level::int v from raffle_purchase_awards where payment_id=$1",[completion.payment_id]),2);
   const webNumbers = await idsFor(web.client,'client_paypal_purchase');
   const manualNumbers = await idsFor(walkIn.client,'purchase_registered');
   assert.equal(webNumbers.length,2);
-  assert.equal(manualNumbers.length,2);
-  assert.equal(new Set([...webNumbers,...manualNumbers]).size,4);
+  assert.equal(manualNumbers.length,1);
+  assert.equal(new Set([...webNumbers,...manualNumbers]).size,3);
 });

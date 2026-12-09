@@ -139,3 +139,38 @@ test('configuration is authorized, versioned and frozen on activation; winner se
   } finally { await db.exec('reset role'); }
   assert.equal(await scalar("select has_table_privilege('authenticated','public.raffle_purchase_awards','select') value"),false);
 });
+
+test('lowering level one to 1 EUR recovers only eligible purchases in the active raffle and preserves existing assignments', async () => {
+  await configure(...await dates());
+  assert.deepEqual(await register(50,1), []);
+  await activate();
+  assert.deepEqual(await register(51,1), []);
+  assert.deepEqual(await register(52,11.99), []);
+  assert.deepEqual(await register(53,0.99), []);
+  assert.deepEqual(await register(54,1,{ linked:false }), []);
+  assert.deepEqual(await register(55,1,{ currency:'USD' }), []);
+  assert.deepEqual(await register(56,29), [2,3]);
+  const registeredAt = await scalar('select benefits_processed_at::text value from crm_cliente_pagos where id=$1', [id(51)]);
+  const migrations = path.join(__dirname, '../supabase/migrations');
+  const filename = fs.readdirSync(migrations).find(name => name.endsWith('_purchase_raffle_level_one_from_one_euro.sql'));
+  const sql = fs.readFileSync(path.join(migrations, filename), 'utf8');
+
+  await db.exec(sql);
+  assert.deepEqual(await numbers(51), [4]);
+  assert.deepEqual(await numbers(52), [5]);
+  for (const payment of [50,53,54,55]) assert.deepEqual(await numbers(payment), []);
+  assert.deepEqual(await numbers(56), [2,3]);
+  assert.equal(await scalar('select count(*)::int value from raffle_entries where raffle_number=1 and purchase_payment_id is null'), 1);
+  assert.equal(await scalar('select benefits_processed_at::text value from crm_cliente_pagos where id=$1', [id(51)]), registeredAt);
+
+  await db.exec(sql);
+  assert.equal(await scalar('select count(*)::int value from raffle_purchase_awards'), 3);
+  await db.exec('set role service_role');
+  try {
+    assert.deepEqual(await register(57,1), [6]);
+    assert.deepEqual(await register(58,28.99), [7]);
+    assert.deepEqual(await register(59,29), [8,9]);
+    assert.deepEqual(await register(60,0.99), []);
+    assert.equal(await scalar("select has_function_privilege('service_role','tc_allocate_purchase_raffle(crm_cliente_pagos)','execute') value"), false);
+  } finally { await db.exec('reset role'); }
+});
