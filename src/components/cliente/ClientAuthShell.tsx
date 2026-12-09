@@ -6,16 +6,17 @@ import type { ReactNode } from "react";
 import styles from "./ClientAuthShell.module.css";
 
 type ClientAuthShellProps = {
-  eyebrow: string;
+  eyebrow?: string;
   title: string;
-  subtitle: string;
+  subtitle?: string;
   children: ReactNode;
   footer?: ReactNode;
+  compact?: boolean;
 };
 
-export default function ClientAuthShell({ eyebrow, title, subtitle, children, footer }: ClientAuthShellProps) {
+export default function ClientAuthShell({ eyebrow, title, subtitle, children, footer, compact = false }: ClientAuthShellProps) {
   return (
-    <main className={styles.shell}>
+    <main className={compact ? styles.shell + " " + styles.compact : styles.shell}>
       <div className={styles.ambient} aria-hidden="true">
         <span className={styles.orbGold} />
         <span className={styles.orbViolet} />
@@ -24,7 +25,7 @@ export default function ClientAuthShell({ eyebrow, title, subtitle, children, fo
         <span className={styles.ambientRingTwo} />
       </div>
 
-      <div className={styles.backgroundExperience} aria-hidden="true">
+      {!compact && <div className={styles.backgroundExperience} aria-hidden="true">
         <div className={styles.backgroundSigilEcho}>
           <Image src="/Nuevo-logo-tarot.png" alt="" width={980} height={980} sizes="(max-width: 700px) 92vw, 980px" />
         </div>
@@ -43,16 +44,16 @@ export default function ClientAuthShell({ eyebrow, title, subtitle, children, fo
           <i className={styles.bgParticleSeven} />
           <i className={styles.bgParticleEight} />
         </div>
-      </div>
+      </div>}
 
       <section className={styles.card} aria-labelledby="client-auth-title">
         <div className={styles.cardShine} aria-hidden="true" />
         <div className={styles.cardEdge} aria-hidden="true" />
 
-        <div className={styles.topStatus} aria-hidden="true">
+        {!compact && <div className={styles.topStatus} aria-hidden="true">
           <span><i /> PORTAL CLIENTE</span>
           <b>SESIÓN SEGURA</b>
-        </div>
+        </div>}
 
         <header className={styles.brand}>
           <div className={styles.logoStage}>
@@ -65,7 +66,7 @@ export default function ClientAuthShell({ eyebrow, title, subtitle, children, fo
             <div className={styles.logoHalo}>
               <Image
                 src="/Nuevo-logo-tarot.png"
-                alt="Tarot Celestial"
+                alt={compact ? "" : "Tarot Celestial"}
                 width={96}
                 height={96}
                 className={styles.logo}
@@ -74,18 +75,18 @@ export default function ClientAuthShell({ eyebrow, title, subtitle, children, fo
             </div>
           </div>
 
-          <div className={styles.eyebrow}><Sparkles size={13} /> {eyebrow}</div>
+          {eyebrow && <div className={styles.eyebrow}><Sparkles size={13} /> {eyebrow}</div>}
           <h1 id="client-auth-title">{title}</h1>
-          <p>{subtitle}</p>
+          {subtitle && <p>{subtitle}</p>}
         </header>
 
         <div className={styles.content}>{children}</div>
 
-        <div className={styles.trustRow} aria-label="Información de seguridad">
+        {!compact && <div className={styles.trustRow} aria-label="Información de seguridad">
           <span><ShieldCheck size={14} /> Acceso protegido</span>
           <span><LockKeyhole size={13} /> Datos cifrados</span>
           <span>Tarot Celestial</span>
-        </div>
+        </div>}
 
         {footer ? <footer className={styles.footer}>{footer}</footer> : null}
       </section>

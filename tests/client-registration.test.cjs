@@ -300,27 +300,31 @@ test('SQL registration is atomic, duplicate-safe, rate-limited and inaccessible 
 for (const channel of ['email','sms']) test('Instagram registration UI chooses '+channel+' and enters the Oracle after creating a new account', async () => {
   const React=require('react'), renderer=require('react-test-renderer');const {act}=renderer;
   const entry=load('src/lib/client-entry.ts');
-  let destination, signedIn, payloads=[];
+  let destination, signedIn, payloads=[], tick;
+  let now=Date.now();
+  const router={replace:path=>{destination=path},push:path=>{destination=path}};
   const country={code:'ES',dialCode:'+34',label:'España'};
   const styles=new Proxy({},{get:(_,key)=>String(key)});
   const Login=load('src/app/cliente/login/page.tsx',{
-    'next/navigation':{useRouter:()=>({replace:path=>{destination=path},push:path=>{destination=path}})},
+    'next/navigation':{useRouter:()=>router},
     '@/lib/client-entry':entry,
     '@/components/cliente/ClientAuthShell':{default:({children})=>React.createElement('section',null,children),__esModule:true},
     '@/components/cliente/ClientAuthShell.module.css':{default:styles,__esModule:true},
     '@/lib/supabase-browser':{supabaseClienteBrowser:()=>({auth:{getSession:async()=>({data:{session:null}}),signInWithPassword:async data=>{signedIn=data;return {error:null}}}})},
-    '@/lib/countries':{COUNTRY_OPTIONS:[country],DEFAULT_COUNTRY_CODE:'ES',getCountryByCode:()=>country,guessDefaultCountry:()=>country,normalizeLocalPhone:x=>x,buildInternationalPhone:(_,value)=>'+34'+value},
-    '@/lib/client-auth-ui':{countryFlag:()=>'',friendlyAuthError:error=>error.message,localPhoneMaxLength:()=>9,validateLocalPhone:(_,phone)=>phone.length===9?'':'invalid'},
-  },{AbortController,window:{location:{search:'?next=oraculo&source=instagram'}},fetch:async(url,options)=>{
+    '@/lib/countries':{COUNTRY_OPTIONS:[country],DEFAULT_COUNTRY_CODE:'ES',getCountryByCode:()=>country,guessDefaultCountry:()=>country,normalizeLocalPhone:value=>value.replace(/\D/g,''),buildInternationalPhone:(_,value)=>'+34'+value},
+    '@/lib/client-auth-ui':{countryFlag:()=>'',friendlyAuthError:error=>error.message,validateLocalPhone:(_,phone)=>phone.length===9?'':'invalid'},
+  },{AbortController,setTimeout,clearTimeout,Date:{now:()=>now},setInterval:fn=>{tick=fn;return 1},clearInterval(){},
+  window:{location:{search:'?next=oraculo&source=instagram'}},fetch:async(url,options)=>{
     if(!options.method) return {ok:true,json:async()=>({sms_available:true})};
     payloads.push({url,body:JSON.parse(options.body)});
-    return {ok:true,json:async()=>url.endsWith('/start')?{ok:true,challenge_id:'test-challenge'}:{ok:true,alias_email:'ana@example.test'}};
+    const requestCount=payloads.length;
+    return {ok:true,json:async()=>url.endsWith('/start')?{ok:true,challenge_id:'test-challenge-'+requestCount}:{ok:true,alias_email:'ana@example.test'}};
   }}).default;
   let view;
   await act(async()=>{view=renderer.create(React.createElement(Login))});
   assert.match(JSON.stringify(view.toJSON()),/Enviar código/);
-  if(channel==='sms') await act(async()=>view.root.findAllByProps({name:'registration-channel'})[0].props.onChange());
-  const firstFields=[['client-phone','600000000'],['register-name','Ana']];
+  await act(async()=>view.root.findByProps({name:'registration-channel',value:channel}).props.onChange());
+  const firstFields=[['client-phone','600 000 000'],['register-name','Ana']];
   if(channel==='email') firstFields.push(['register-email','ana@example.test']);
   for(const [id,value] of firstFields) {
     await act(async()=>view.root.findAllByType('input').find(input=>input.props.id===id).props.onChange({target:{value}}));
@@ -330,10 +334,22 @@ for (const channel of ['email','sms']) test('Instagram registration UI chooses '
   assert.equal(payloads[0].body.channel,channel);
   assert.equal(payloads[0].body.email,channel==='sms'?undefined:'ana@example.test');
   assert.equal(view.root.findAllByProps({id:'register-email'}).length,0);
-  for(const [id,value] of [['register-code','123456'],['client-new-password','good-password'],['client-confirm-password','good-password']]) {
+  assert.equal(view.root.findAllByProps({id:'client-phone'}).length,0);
+  assert.equal(view.root.findAllByProps({id:'client-confirm-password'}).length,0);
+  assert.ok(view.root.findAllByType('button').some(button=>button.props.disabled && String(button.props.children).includes('Reenviar en')));
+  const codeInput=()=>view.root.findAllByType('input').find(input=>input.props.id==='register-code');
+  await act(async()=>codeInput().props.onChange({target:{value:'654321'}}));
+  await act(async()=>{now+=60_000;tick()});
+  await act(async()=>view.root.findAllByType('button').find(button=>button.props.children==='Reenviar código').props.onClick());
+  assert.deepEqual(payloads[1],payloads[0]);
+  assert.equal(codeInput().props.value,'');
+  for(const [id,value] of [['register-code','123 456'],['client-new-password','good-password']]) {
     await act(async()=>view.root.findAllByType('input').find(input=>input.props.id===id).props.onChange({target:{value}}));
   }
   await act(async()=>view.root.findByType('form').props.onSubmit({preventDefault(){}}));
-  assert.equal(payloads[1].body.code,'123456');assert.equal(signedIn.email,'ana@example.test');assert.equal(destination,'/cliente/oraculo');
+  assert.deepEqual(payloads[2].body,{
+    challenge_id:'test-challenge-2',code:'123456',password:'good-password',password_confirm:'good-password'
+  });
+  assert.equal(signedIn.email,'ana@example.test');assert.equal(destination,'/cliente/oraculo');
   act(()=>view.unmount());
 });
