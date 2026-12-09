@@ -43,7 +43,7 @@ export function friendlyAuthError(error: unknown, fallback: string) {
   if (normalized.includes("REGISTRATION_PASSWORD_TOO_SHORT")) return "La contraseña debe tener entre 8 y 128 caracteres.";
   if (normalized.includes("REGISTRATION_EMAIL_UNAVAILABLE")) return "No hemos podido enviar el correo. Espera un momento y solicita otro código.";
   if (normalized.includes("REGISTRATION_SMS_UNAVAILABLE")) return "No hemos podido enviar el SMS. Revisa el número o elige Correo electrónico.";
-  if (normalized.includes("REGISTRATION_IN_PROGRESS")) return "Tu registro se está completando. Espera dos minutos y vuelve a pulsar Verificar y entrar.";
+  if (normalized.includes("REGISTRATION_IN_PROGRESS")) return "Tu registro se está completando. Espera dos minutos e inténtalo de nuevo.";
   if (normalized.includes("EMAIL_INVALIDO")) return "Revisa tu correo electrónico.";
   if (normalized.includes("NAME_INVALID")) return "Escribe un nombre válido de al menos dos caracteres.";
   if (normalized.includes("INVALID_LOGIN_CREDENTIALS")) return "Teléfono o contraseña incorrectos.";
