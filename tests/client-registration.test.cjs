@@ -311,8 +311,8 @@ for (const channel of ['email','sms']) test('Instagram registration UI chooses '
     '@/components/cliente/ClientAuthShell':{default:({children})=>React.createElement('section',null,children),__esModule:true},
     '@/components/cliente/ClientAuthShell.module.css':{default:styles,__esModule:true},
     '@/lib/supabase-browser':{supabaseClienteBrowser:()=>({auth:{getSession:async()=>({data:{session:null}}),signInWithPassword:async data=>{signedIn=data;return {error:null}}}})},
-    '@/lib/countries':{COUNTRY_OPTIONS:[country],DEFAULT_COUNTRY_CODE:'ES',getCountryByCode:()=>country,guessDefaultCountry:()=>country,normalizeLocalPhone:x=>x,buildInternationalPhone:(_,value)=>'+34'+value},
-    '@/lib/client-auth-ui':{countryFlag:()=>'',friendlyAuthError:error=>error.message,localPhoneMaxLength:()=>9,validateLocalPhone:(_,phone)=>phone.length===9?'':'invalid'},
+    '@/lib/countries':{COUNTRY_OPTIONS:[country],DEFAULT_COUNTRY_CODE:'ES',getCountryByCode:()=>country,guessDefaultCountry:()=>country,normalizeLocalPhone:value=>value.replace(/\D/g,''),buildInternationalPhone:(_,value)=>'+34'+value},
+    '@/lib/client-auth-ui':{countryFlag:()=>'',friendlyAuthError:error=>error.message,validateLocalPhone:(_,phone)=>phone.length===9?'':'invalid'},
   },{AbortController,setTimeout,clearTimeout,Date:{now:()=>now},setInterval:fn=>{tick=fn;return 1},clearInterval(){},
   window:{location:{search:'?next=oraculo&source=instagram'}},fetch:async(url,options)=>{
     if(!options.method) return {ok:true,json:async()=>({sms_available:true})};
@@ -324,7 +324,7 @@ for (const channel of ['email','sms']) test('Instagram registration UI chooses '
   await act(async()=>{view=renderer.create(React.createElement(Login))});
   assert.match(JSON.stringify(view.toJSON()),/Enviar código/);
   await act(async()=>view.root.findByProps({name:'registration-channel',value:channel}).props.onChange());
-  const firstFields=[['client-phone','600000000'],['register-name','Ana']];
+  const firstFields=[['client-phone','600 000 000'],['register-name','Ana']];
   if(channel==='email') firstFields.push(['register-email','ana@example.test']);
   for(const [id,value] of firstFields) {
     await act(async()=>view.root.findAllByType('input').find(input=>input.props.id===id).props.onChange({target:{value}}));

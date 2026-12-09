@@ -15,7 +15,7 @@ import {
   guessDefaultCountry,
   normalizeLocalPhone,
 } from "@/lib/countries";
-import { countryFlag, friendlyAuthError, localPhoneMaxLength, validateLocalPhone } from "@/lib/client-auth-ui";
+import { countryFlag, friendlyAuthError, validateLocalPhone } from "@/lib/client-auth-ui";
 
 const sb = supabaseClienteBrowser();
 const RESEND_DELAY = 60_000;
@@ -313,9 +313,9 @@ export default function ClienteLoginPage() {
                 </select>
               </div>
               <input id="client-phone" className={styles.input} type="tel" inputMode="tel" autoComplete="tel-national"
-                placeholder={country.hint || "Tu número"} value={phoneInput} maxLength={localPhoneMaxLength(country)}
+                placeholder={country.hint || "Tu número"} value={phoneInput}
                 onChange={event => {
-                  setPhoneInput(normalizeLocalPhone(event.target.value).slice(0, localPhoneMaxLength(country)));
+                  setPhoneInput(normalizeLocalPhone(event.target.value));
                   setPhoneError("");
                   setMsg("");
                 }}
