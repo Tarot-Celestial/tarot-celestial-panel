@@ -5,3 +5,18 @@
 
 .shell[data-home="true"] .container{width:min(100%,1480px);padding-top:12px}.shell[data-home="true"] .header{margin-bottom:0}.shell[data-home="true"] .brand{font-size:18px;letter-spacing:3px;margin-bottom:10px}.shell[data-home="true"] .brand img{width:27px;height:27px}
 @media(max-width:700px){.shell[data-home="true"] .brand{font-size:15px;letter-spacing:2px}.shell[data-home="true"] .container{padding-top:12px}}
+
+.brandSnowflake {
+  flex: none;
+  color: #d1e8dc;
+  filter: drop-shadow(0 0 5px #d1e8dc66);
+}
+
+.summary > div {
+  background: linear-gradient(135deg, #102e25ee, #0d1d1cee);
+}
+
+@media (max-width: 360px) {
+  .brand { gap: 8px; }
+  .brandSnowflake { width: 11px; height: 11px; }
+}
