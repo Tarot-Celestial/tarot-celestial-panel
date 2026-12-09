@@ -7,8 +7,10 @@ export type PurchaseRaffleWindow = {
 
 export type PurchaseRaffleCampaign = PurchaseRaffleWindow & { id: string; title: string };
 
+export const PURCHASE_RAFFLE_MIN_EUR = 1;
+
 export const PURCHASE_RAFFLE_LEVELS = [
-  { level: 1, range: "12 € a 28,99 €" },
+  { level: 1, range: `${PURCHASE_RAFFLE_MIN_EUR} € a 28,99 €` },
   { level: 2, range: "29 € a 48,99 €" },
   { level: 3, range: "49 € a 99 €" },
 ] as const;

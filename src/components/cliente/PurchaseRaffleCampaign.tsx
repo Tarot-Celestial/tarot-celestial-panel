@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Ticket } from "lucide-react";
 import { useRaffleClock } from "@/hooks/useRaffleClock";
-import { madridRaffleDate, purchaseRafflePhase, raffleTimeLeft, type PurchaseRaffleCampaign } from "@/lib/purchase-raffle";
+import { madridRaffleDate, PURCHASE_RAFFLE_MIN_EUR, purchaseRafflePhase, raffleTimeLeft, type PurchaseRaffleCampaign } from "@/lib/purchase-raffle";
 import { supabaseClienteBrowser } from "@/lib/supabase-browser";
 import styles from "@/app/cliente/sorteo/sorteo.module.css";
 
@@ -20,7 +20,7 @@ export function PurchaseRaffleStatus({ campaign, serverOffset, dashboard = false
     <Ticket aria-hidden="true" size={25} />
     <div>
       <strong>{phase === "active" ? "Sorteo activo" : phase === "scheduled" ? "Sorteo programado" : "Inscripciones cerradas"}</strong>
-      {phase === "active" && <p>Consigue números con tus compras de 12 € a 99 € registradas durante el sorteo.</p>}
+      {phase === "active" && <p>Consigue números con tus compras de {PURCHASE_RAFFLE_MIN_EUR} € a 99 € registradas durante el sorteo.</p>}
       {phase === "scheduled" && campaign.purchase_starts_at && <p>Empieza el {madridRaffleDate(campaign.purchase_starts_at)} · Hora de Madrid</p>}
     </div>
     {phase === "active" && campaign.purchase_ends_at &&
