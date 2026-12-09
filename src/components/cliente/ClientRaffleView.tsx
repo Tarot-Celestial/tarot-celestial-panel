@@ -31,11 +31,11 @@ export default function ClientRaffleView({ numbers, title, loading, message, cam
 
   return (
     <div className={styles.root}>
-      {campaign ? <PurchaseRaffleStatus campaign={campaign} serverOffset={serverOffset} /> : <header className={styles.hero}>
+      <header className={styles.hero}>
         <div className={styles.heroCopy}>
           <span className={styles.eyebrow}>TAROT CELESTIAL · TU PARTICIPACIÓN</span>
-          <h2>Sorteo de <span>Halloween</span></h2>
-          <p>Tus números, en un lugar especial. Cuando tu central te los asigne, los encontrarás aquí.</p>
+          <h1>Sorteo de <span>Navidad</span></h1>
+          <p>Consulta tus números de la suerte y los resultados de esta edición.</p>
           <div className={styles.raffleTitle}>
             <Ticket aria-hidden="true" />
             <span>{loading && !hasNumbers ? "Consultando sorteo…" : title}</span>
@@ -43,15 +43,16 @@ export default function ClientRaffleView({ numbers, title, loading, message, cam
         </div>
         <div className={styles.heroArt} aria-hidden="true">
           <Image
-            src="/images/raffle/halloween-pumpkins.webp"
+            src="/images/christmas/raffle-gifts.webp"
             alt=""
-            width={850}
-            height={680}
-            sizes="(max-width: 700px) 190px, 310px"
+            width={720}
+            height={540}
+            sizes="(max-width: 700px) 170px, 310px"
             priority
           />
         </div>
-      </header>}
+      </header>
+      {campaign && <PurchaseRaffleStatus campaign={campaign} serverOffset={serverOffset} />}
 
       <section className={styles.numbersSection} aria-labelledby="client-raffle-numbers-title" aria-busy={loading}>
         <div className={styles.sectionHeading}>
@@ -100,7 +101,7 @@ export default function ClientRaffleView({ numbers, title, loading, message, cam
                   <div className={styles.ticketMain}>
                     <div className={styles.ticketTop}><TicketCheck aria-hidden="true" /><span>TU NÚMERO</span></div>
                     <strong className={styles.ticketNumber}>{formatRaffleNumber(entry.number)}</strong>
-                    <span className={styles.ticketCaption}>{campaign ? "TAROT CELESTIAL" : "SORTEO DE HALLOWEEN"}</span>
+                    <span className={styles.ticketCaption}>TAROT CELESTIAL</span>
                   </div>
                   <div className={styles.ticketStub}>
                     <span className={styles.assigned}><span aria-hidden="true" />Número asignado</span>

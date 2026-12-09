@@ -5,7 +5,7 @@ import PanelTheme from "@/components/ui/PanelTheme";
 import { useClientPanelState } from "@/hooks/useClientPanelRank";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
-import { BellRing, ChevronRight, Clock3, Coins, Gift, Home, LogOut, Medal, Sparkles, UserCircle2, WandSparkles, MoonStar, Tags, Star, Leaf } from "lucide-react";
+import { BellRing, ChevronRight, Clock3, Coins, Gift, Home, LogOut, Medal, Sparkles, UserCircle2, WandSparkles, MoonStar, Tags, Star, Leaf, Snowflake } from "lucide-react";
 import { supabaseClienteBrowser } from "@/lib/supabase-browser";
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { announceLeoCelestial, type LeoCelestialEventDetail } from "@/lib/leo-celestial-events";
@@ -17,8 +17,6 @@ import universeStyles from "./ClienteUniverseLayout.module.css";
 import { ClientRitualAccess } from "./ClientPanelAccess";
 import { PortalMotionControl } from "./CelestialPortal";
 import runesStyles from "./RunesComingSoon.module.css";
-import halloweenStyles from "./HalloweenRaffleAtmosphere.module.css";
-import { HalloweenRaffleMotionControl } from "./HalloweenRaffleAtmosphere";
 
 const sb = supabaseClienteBrowser();
 const LEO_NOTIFICATION_KEY = "tc-leo-celestial-last-notification-v1";
@@ -266,15 +264,13 @@ export default function ClienteLayout({ title, subtitle, eyebrow = "Tarot Celest
   }
 
   const isHome = pathname === "/cliente/dashboard";
-  const isHalloweenRaffle = pathname === "/cliente/sorteo";
-
   const destination = universeDestination(pathname);
-  return <ClientRitualAccess.Provider value={ritualAccess}><PanelTheme rank={panelRank} className={universeStyles.shell + " " + styles.premiumShell + (pathname === "/cliente/runas" ? " " + runesStyles.layout : "") + (isHalloweenRaffle ? " " + halloweenStyles.layout : "")} data-home={isHome ? "true" : "false"}>
+  return <ClientRitualAccess.Provider value={ritualAccess}><PanelTheme rank={panelRank} className={universeStyles.shell + " " + styles.premiumShell + (pathname === "/cliente/runas" ? " " + runesStyles.layout : "")} data-home={isHome ? "true" : "false"}>
     
     <div className={universeStyles.container}>
-      {isHome ? <PortalMotionControl /> : isHalloweenRaffle ? <HalloweenRaffleMotionControl /> : <UniverseMotionControl />}
+      {isHome ? <PortalMotionControl /> : <UniverseMotionControl />}
       <header className={universeStyles.header}>
-        <Link href="/cliente/dashboard" className={universeStyles.brand}><Image src="/Nuevo-logo-tarot.png" alt="" width={34} height={34}/><span>TAROT CELESTIAL</span></Link>
+        <Link href="/cliente/dashboard" className={universeStyles.brand}><Snowflake className={universeStyles.brandSnowflake} size={15} aria-hidden="true"/><Image src="/Nuevo-logo-tarot.png" alt="" width={34} height={34}/><span>TAROT CELESTIAL</span><Snowflake className={universeStyles.brandSnowflake} size={15} aria-hidden="true"/></Link>
         <ClienteNavigation pathname={pathname} promoActive={promoActive} ritualAccess={ritualAccess} unreadNotifications={unreadNotifications} onLogout={logout}/>
       </header>
       {!isHome && !immersive && <section className={universeStyles.intro}><span>{eyebrow} · {destination.name}</span><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</section>}

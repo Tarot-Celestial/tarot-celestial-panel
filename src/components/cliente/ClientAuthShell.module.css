@@ -13,10 +13,8 @@
   padding: clamp(18px, 4vw, 48px) 16px;
   color: #fff9ef;
   background:
-    radial-gradient(circle at 50% -10%, rgba(222, 177, 87, .13), transparent 35%),
-    radial-gradient(circle at 85% 14%, rgba(96, 59, 123, .16), transparent 30%),
-    radial-gradient(circle at 10% 88%, rgba(194, 139, 57, .07), transparent 26%),
-    linear-gradient(145deg, #060607 0%, #0b0810 48%, #080609 100%);
+    radial-gradient(circle at 50% -10%, #deb15713, transparent 35%),
+    radial-gradient(ellipse at 90% 92%, #79354929, transparent 45%);
   perspective: 1400px;
 }
 
@@ -178,7 +176,7 @@
   background:
     linear-gradient(145deg, rgba(255,255,255,.075), transparent 30%),
     radial-gradient(circle at 50% -12%, rgba(228,185,92,.08), transparent 34%),
-    linear-gradient(180deg, rgba(28,22,32,.95), rgba(12,9,15,.975));
+    linear-gradient(145deg, #132822f5, #0b1717fa 57%, #24151afa);
   box-shadow:
     0 54px 130px rgba(0,0,0,.64),
     0 14px 38px rgba(0,0,0,.45),

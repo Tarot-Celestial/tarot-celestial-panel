@@ -67,7 +67,7 @@ function experiences(props: ExperienceRailProps): Experience[] {
   });
   cards.push(
     { id: "benefits", title: "Tus beneficios", description: "Conoce las ventajas de tu rango.", detail: props.rank.trim() ? `Rango ${props.rank}` : "Descubre tus beneficios", href: "/cliente/rangos", color: "#f2d28e", Icon: Crown },
-    { id: "raffle", title: "Mi sorteo", description: "Consulta tus números y sorteos.", detail: "Ver mis participaciones", href: "/cliente/sorteo", color: "#e9aad1", Icon: Ticket },
+    { id: "raffle", title: "Mi sorteo", description: "Consulta tus números del sorteo de Navidad.", detail: "Ver mis participaciones", href: "/cliente/sorteo", color: "#f0ce93", Icon: Ticket },
     { id: "roulette", title: "Mi ruleta", description: "Encuentra aquí tus giros disponibles.", detail: spins === null ? "Consultar mis giros" : spins === 0 ? "Sin giros pendientes" : `${spins} ${spins === 1 ? "giro disponible" : "giros disponibles"}`, href: props.rouletteHref || "/cliente/ruleta", color: "#efc48c", Icon: Orbit },
     { id: "readers", title: "Tarotistas", description: "Encuentra con quién conectar.", detail: "Conocer tarotistas", href: "/cliente/tarotistas", color: "#b7b3f3", Icon: Users },
   );
@@ -77,6 +77,8 @@ function experiences(props: ExperienceRailProps): Experience[] {
 function ExperienceCard({ card, index, running }: { card: Experience; index: number; running: boolean }) {
   const [art, setArt] = useState<"loading" | "ready" | "fallback">("loading");
   const Icon = card.Icon;
+  const isRaffle = card.id === "raffle";
+  const artPath = isRaffle ? "/images/christmas/raffle-gifts.webp" : `/images/portal/objects/${card.id}.webp`;
   return <li className={styles.item}>
     <Link href={card.href} className={styles.card} data-experience-card={card.id} data-running={running} style={{ "--experience-color": card.color, "--float-delay": `${-index * 1.25}s` } as CSSProperties} draggable={false}>
       <div className={styles.art} data-experience-art={card.id} data-experience-portal="" data-art-status={art} aria-hidden="true">
@@ -85,7 +87,7 @@ function ExperienceCard({ card, index, running }: { card: Experience; index: num
         <div className={styles.plinth}><i /></div>
         <div className={styles.float} data-experience-float={card.id}>
           <div className={styles.artFallback}><Icon size={82} strokeWidth={1.1} /></div>
-          {art !== "fallback" ? <Image src={`/images/portal/objects/${card.id}.webp`} alt="" width={1024} height={1024} sizes="(max-width: 360px) 210px, (max-width: 640px) 260px, 286px" loading={index < 3 ? "eager" : "lazy"} draggable={false} onLoad={() => setArt("ready")} onError={() => setArt("fallback")} /> : null}
+          {art !== "fallback" ? <Image src={artPath} alt="" width={isRaffle ? 720 : 1024} height={isRaffle ? 540 : 1024} sizes="(max-width: 360px) 210px, (max-width: 640px) 260px, 286px" loading={index < 3 ? "eager" : "lazy"} draggable={false} onLoad={() => setArt("ready")} onError={() => setArt("fallback")} /> : null}
         </div>
         <div className={styles.particles}>
           {PARTICLES.map(([x, y, delay], particle) => <span key={particle} className={styles.particle} data-particle={particle % 3} style={{ left: `${x}%`, top: `${y}%`, animationDelay: `${delay}s` }}>

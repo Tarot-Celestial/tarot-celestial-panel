@@ -95,11 +95,7 @@ export default function ClienteSorteoPage() {
   }, [clientId, load]);
 
   return (
-    <ClienteLayout
-      title="Sorteo"
-      eyebrow="Tarot Celestial"
-      subtitle="Consulta tus números y los resultados del sorteo."
-    >
+    <ClienteLayout title="Sorteo" immersive>
       <ClientRaffleView numbers={numbers} title={raffleTitle} loading={loading} message={message} campaign={campaign}
         serverOffset={serverOffset} onRefresh={() => void load()}>
         <RaffleWinners key={raffleId} />

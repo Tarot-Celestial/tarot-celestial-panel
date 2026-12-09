@@ -10,9 +10,9 @@
   pointer-events: none;
   z-index: -1;
   background:
-    radial-gradient(circle at 12% 12%, rgba(132, 84, 255, 0.10), transparent 28%),
+    radial-gradient(circle at 12% 12%, rgba(97, 158, 130, 0.1), transparent 28%),
     radial-gradient(circle at 86% 18%, rgba(244, 216, 159, 0.07), transparent 24%),
-    radial-gradient(circle at 52% 92%, rgba(193, 54, 255, 0.06), transparent 32%);
+    radial-gradient(circle at 52% 92%, rgba(151, 59, 82, 0.08), transparent 32%);
 }
 
 .premiumShell :global(.tc-client-hero) {

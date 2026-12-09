@@ -1,0 +1,25 @@
+.season {
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
+  background: #041312;
+}
+
+.backdrop {
+  position: fixed;
+  z-index: 0;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 18% 83%, #5f233328, transparent 53%),
+    linear-gradient(180deg, #04131200 28%, #04131226 58%, #041312 100%),
+    url("/images/christmas/winter-garland.webp") center top / max(100%, 600px) auto no-repeat,
+    #041312;
+}
+
+.season[data-christmas-scene="home"] .backdrop { opacity: .84; }
+.season[data-christmas-scene="planet"] .backdrop { opacity: .65; }
+
+@media (max-width: 700px) {
+  .backdrop { background-size: auto, auto, 115% auto, auto; }
+}

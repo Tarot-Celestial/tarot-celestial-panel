@@ -1,6 +1,6 @@
 .root {
   --raffle-ivory: #fff4df;
-  --raffle-muted: #d1c7db;
+  --raffle-muted: #d2e0d7;
   --raffle-gold: #f4cb86;
   display: grid;
   gap: 30px;
@@ -16,19 +16,21 @@
   gap: 16px;
   padding: 28px 30px 28px 36px;
   overflow: hidden;
-  border: 1px solid rgba(227, 177, 107, .3);
+  border: 1px solid #e0be7672;
   border-radius: 24px;
-  background: radial-gradient(ellipse at 88% 70%, rgba(159, 90, 31, .12), transparent 47%), linear-gradient(115deg, rgba(23, 15, 30, .95), rgba(15, 11, 23, .83));
+  background:
+    radial-gradient(ellipse at 84% 55%, #c39b4e27, transparent 53%),
+    linear-gradient(110deg, #102720f5, #12221cf2 59%, #47252cf2);
   box-shadow: 0 18px 50px rgba(0, 0, 0, .2), inset 0 1px rgba(255, 239, 205, .06);
 }
 
 .heroCopy { position: relative; z-index: 1; min-width: 0; }
 .eyebrow { display: block; margin-bottom: 14px; color: #e8bb7f; font-size: 11px; font-weight: 750; letter-spacing: .16em; line-height: 1.6; }
-.hero h2 { margin: 0; color: var(--raffle-ivory); font-family: Georgia, "Times New Roman", serif; font-size: clamp(32px, 3.5vw, 48px); font-weight: 500; line-height: 1.12; letter-spacing: -.025em; }
-.hero h2 span { color: var(--raffle-gold); }
-.hero p { max-width: 540px; margin: 18px 0 20px; color: #e5dce9; font-size: 16px; line-height: 1.65; }
-.raffleTitle { display: inline-flex; align-items: center; gap: 9px; max-width: 100%; padding: 8px 12px; border: 1px solid rgba(206, 161, 232, .26); border-radius: 10px; background: rgba(117, 74, 144, .13); color: #e6d4f0; font-size: 14px; line-height: 1.4; }
-.raffleTitle svg { flex: none; width: 18px; height: 18px; color: #d3afe8; }
+.hero h1 { margin: 0; color: var(--raffle-ivory); font-family: Georgia, "Times New Roman", serif; font-size: clamp(32px, 3.5vw, 48px); font-weight: 500; line-height: 1.12; letter-spacing: -.025em; }
+.hero h1 span { color: var(--raffle-gold); }
+.hero p { max-width: 540px; margin: 18px 0 20px; color: #e2eee7; font-size: 16px; line-height: 1.65; }
+.raffleTitle { display: inline-flex; align-items: center; gap: 9px; max-width: 100%; padding: 8px 12px; border: 1px solid #dab67854; border-radius: 10px; background: #d5b67416; color: #f7e6bf; font-size: 14px; line-height: 1.4; }
+.raffleTitle svg { flex: none; width: 18px; height: 18px; color: var(--raffle-gold); }
 .raffleTitle span { overflow-wrap: anywhere; }
 .heroArt { width: 310px; max-width: 100%; justify-self: center; pointer-events: none; user-select: none; }
 .heroArt img { display: block; width: 100%; height: auto; object-fit: contain; filter: drop-shadow(0 12px 18px rgba(0, 0, 0, .26)); }
@@ -57,14 +59,14 @@
 .updateStatus svg { width: 18px; height: 18px; flex: none; }
 
 .ticketGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px), 1fr)); gap: 22px; }
-.ticket { position: relative; min-width: 0; overflow: hidden; isolation: isolate; border: 1px solid rgba(232, 184, 107, .6); border-radius: 22px; background: radial-gradient(ellipse at 50% 5%, rgba(137, 75, 156, .18), transparent 70%), linear-gradient(145deg, rgba(38, 24, 45, .93), rgba(15, 12, 22, .97)); box-shadow: 0 12px 35px rgba(0, 0, 0, .18), inset 0 1px rgba(255, 226, 181, .08); text-align: center; }
+.ticket { position: relative; min-width: 0; overflow: hidden; isolation: isolate; border: 1px solid rgba(232, 184, 107, .6); border-radius: 22px; background: radial-gradient(ellipse at 50% 5%, #c8a95f1f, transparent 70%), linear-gradient(145deg, #1d362c, #10221e); box-shadow: 0 12px 35px rgba(0, 0, 0, .18), inset 0 1px rgba(255, 226, 181, .08); text-align: center; }
 .ticketMain { position: relative; padding: 24px 20px 26px; }
 .ticketTop { display: flex; align-items: center; justify-content: center; gap: 9px; color: #e5c38f; font-size: 12px; font-weight: 750; letter-spacing: .16em; line-height: 1.5; }
 .ticketTop svg { width: 20px; height: 20px; flex: none; }
 .ticketNumber { display: block; margin: 10px 0 5px; color: #ffedc5; font-family: Georgia, "Times New Roman", serif; font-size: clamp(82px, 8vw, 118px); font-weight: 500; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -.045em; overflow-wrap: anywhere; text-shadow: 0 0 28px rgba(233, 167, 56, .13); }
-.ticketCaption { color: #cdb8d8; font-size: 10px; font-weight: 650; letter-spacing: .17em; line-height: 1.5; }
+.ticketCaption { color: #d6dac9; font-size: 10px; font-weight: 650; letter-spacing: .17em; line-height: 1.5; }
 .ticketStub { position: relative; display: grid; justify-items: center; gap: 10px; padding: 19px 22px 22px; border-top: 1px dashed rgba(224, 184, 120, .4); background: rgba(0, 0, 0, .15); }
-.ticketStub::before, .ticketStub::after { position: absolute; top: -11px; z-index: 1; width: 22px; height: 22px; border: 1px solid rgba(232, 184, 107, .5); border-radius: 50%; background: #100b16; content: ""; }
+.ticketStub::before, .ticketStub::after { position: absolute; top: -11px; z-index: 1; width: 22px; height: 22px; border: 1px solid rgba(232, 184, 107, .5); border-radius: 50%; background: #081916; content: ""; }
 .ticketStub::before { left: -12px; }
 .ticketStub::after { right: -12px; }
 .assigned { display: inline-flex; align-items: center; justify-content: center; gap: 8px; color: #e8dcf0; font-size: 14px; font-weight: 600; line-height: 1.4; }
@@ -88,9 +90,9 @@
 @media (max-width: 700px) {
   .root { gap: 26px; }
   .hero { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 26px 22px 12px; border-radius: 20px; }
-  .hero h2 { font-size: 36px; }
+  .hero h1 { font-size: 36px; }
   .hero p { margin: 14px 0 16px; }
-  .heroArt { width: 190px; }
+  .heroArt { width: 170px; }
   .eyebrow { font-size: 10px; letter-spacing: .12em; }
   .sectionHeading { gap: 15px; margin-bottom: 18px; }
   .sectionTitle { align-items: flex-start; gap: 10px; }
@@ -120,11 +122,12 @@
   padding: 16px 20px;
   border: 1px solid #dbb87885;
   border-radius: 16px;
-  background: radial-gradient(ellipse at 2% 20%, #7d4a5436, transparent 65%), #21172d;
+  background: linear-gradient(115deg, #19382e, #10231e 70%, #41262d);
   box-shadow: 0 8px 24px #120b1d30;
   color: #ffe3a8;
 }
 .campaign > div { flex: 1 1 220px; }
+.root > .campaign { margin-bottom: 0; }
 .campaign > div > strong { font: 650 22px/1.2 Georgia, serif; }
 .campaign p { margin: 5px 0 0; color: #eee2f2; font-size: 13px; line-height: 1.5; }
 .campaign svg { flex: none; }
