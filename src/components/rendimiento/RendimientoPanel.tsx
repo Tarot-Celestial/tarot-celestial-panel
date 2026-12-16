@@ -11,8 +11,15 @@ import RendimientoEditDialog, { type EditableRow } from "./RendimientoEditDialog
 const sb = supabaseBrowser();
 type Props = { mode?: "admin" | "central" };
 type Row = EditableRow & { can_edit?: boolean; can_delete?: boolean; edit_reason?: string | null; id?: string; fecha_hora?: string | null; fecha?: string | null; cliente_nombre?: string | null; telefonista_nombre?: string | null; telefonista_worker_id?: string | null; tarotista_nombre?: string | null; tarotista_manual_call?: string | null; llamada_call?: boolean | null; tiempo?: number | null; resumen_codigo?: string | null; codigo_1?: string | null; codigo_2?: string | null; forma_pago?: string | null; importe?: number | null; promo?: boolean | null; captado?: boolean | null; super_promo_ruleta?: boolean | null };
-type Filters = { tarotista: string; telefonista: string; codigo: string; cliente: string; metodo: string; from: string; to: string; captado: string; promo: string; call: string; importe: string };
-const EMPTY_FILTERS: Filters = { tarotista: "", telefonista: "", codigo: "", cliente: "", metodo: "", from: "", to: "", captado: "", promo: "", call: "", importe: "all" };
+type TarotistOption = { id: string; name: string; active: boolean };
+type Filters = { tarotista_id: string; telefonista: string; codigo_categoria: string; cliente: string; metodo: string; from: string; to: string; captado: string; promo: string; call: string; importe: string };
+const EMPTY_FILTERS: Filters = { tarotista_id: "", telefonista: "", codigo_categoria: "", cliente: "", metodo: "", from: "", to: "", captado: "", promo: "", call: "", importe: "all" };
+const CODE_OPTIONS = [
+  { value: "free", label: "Free" },
+  { value: "cliente", label: "Cliente" },
+  { value: "rueda", label: "Rueda" },
+  { value: "repite", label: "Repite" },
+];
 
 function fmt(value: unknown) { const date = new Date(String(value || "")); return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("es-ES"); }
 function eur(value: unknown) { return (Number(value) || 0).toLocaleString("es-ES", { style: "currency", currency: "EUR" }); }
@@ -44,8 +51,10 @@ export default function RendimientoPanel({ mode = "admin" }: Props) {
   const [rows, setRows] = useState<Row[]>([]);
   const [totals, setTotals] = useState<any>({ records: 0, minutes: 0, amount: 0, captured: 0 });
   const [methods, setMethods] = useState<Array<{ value: string; label: string }>>([]);
+  const [tarotists, setTarotists] = useState<TarotistOption[]>([]);
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
+  const [resultFilters, setResultFilters] = useState<Filters | null>(null);
   const [advanced, setAdvanced] = useState(false);
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
@@ -88,6 +97,8 @@ export default function RendimientoPanel({ mode = "admin" }: Props) {
       if (currentRequest !== requestId.current) return;
       const nextRows: Row[] = json.data || [];
       setRows(nextRows); setTotals(json.totals || {}); setMethods(json.payment_methods || []);
+      setTarotists(json.tarotists || []);
+      setResultFilters(applied);
       const insertedId = pendingNewRowId.current;
       if (insertedId && nextRows.some((row) => String(row.id || "") === insertedId)) {
         pendingNewRowId.current = null;
@@ -160,6 +171,11 @@ export default function RendimientoPanel({ mode = "admin" }: Props) {
   }
 
   const selectedMethod = methods.find((method) => method.value === applied.metodo)?.label;
+  const selectedTarotist = tarotists.find((tarotist) => tarotist.id === applied.tarotista_id)?.name;
+  const selectedCode = CODE_OPTIONS.find((code) => code.value === applied.codigo_categoria)?.label;
+  const amountContext = [selectedTarotist, selectedCode && `Código ${selectedCode}`].filter(Boolean).join(" · ");
+  const activeTarotists = tarotists.filter((tarotist) => tarotist.active);
+  const inactiveTarotists = tarotists.filter((tarotist) => !tarotist.active);
   const LiveIcon = liveState === "error" ? XCircle : liveState === "synced" ? CheckCircle2 : RefreshCw;
   return (
     <section className={styles.controlCenter}>
@@ -172,7 +188,15 @@ export default function RendimientoPanel({ mode = "admin" }: Props) {
       <div className={`${styles.kpis} ${!isAdmin ? styles.centralKpis : ""}`}>
         <article><Users /><span>Registros</span><strong>{number(totals.records)}</strong><small>Resultados del filtro</small></article>
         {isAdmin ? <article><Clock3 /><span>Tiempo total</span><strong>{number(totals.minutes, 2)} min</strong><small>Producción filtrada</small></article> : null}
-        {isAdmin ? <article className={selectedMethod ? styles.contextKpi : ""}><CircleDollarSign /><span>{selectedMethod ? `Ingresos ${selectedMethod}` : "Importe total"}</span><strong>{eur(totals.amount)}</strong><small>{selectedMethod ? `${number(totals.records)} operaciones filtradas` : "Importe real registrado"}</small></article> : null}
+        {isAdmin ? (
+          <article className={selectedMethod || amountContext ? styles.contextKpi : ""}>
+            <CircleDollarSign />
+            <span>{selectedMethod ? `Ingresos ${selectedMethod}` : "Importe total"}</span>
+            <strong aria-live="polite">{resultFilters === applied ? eur(totals.amount) : "—"}</strong>
+            <small>{amountContext || (selectedMethod ? `${number(totals.records)} operaciones filtradas` : "Importe real registrado")}</small>
+            {selectedCode ? <small>Importe completo de cada registro que incluye el código</small> : null}
+          </article>
+        ) : null}
         <article><Target /><span>Captados</span><strong>{number(totals.captured)}</strong><small>Captaciones reales filtradas</small></article>
       </div>
 
@@ -180,14 +204,31 @@ export default function RendimientoPanel({ mode = "admin" }: Props) {
         <div className={styles.filterTop}><div><Filter size={17} /><strong>Filtros profesionales</strong><span>{totalRows.toLocaleString("es-ES")} resultados</span></div><div><button type="button" onClick={() => setAdvanced((value) => !value)}>{advanced ? "Menos filtros" : "Más filtros"}</button><button type="button" onClick={clearFilters}><RotateCcw size={14} /> Limpiar</button><button type="button" className={styles.apply} onClick={applyFilters}><Search size={14} /> Aplicar</button></div></div>
         <div className={styles.filterGrid}>
           <label><span>Cliente</span><input value={filters.cliente} onChange={(e) => setFilters({ ...filters, cliente: e.target.value })} placeholder="Buscar cliente" /></label>
-          <label><span>Tarotista</span><input value={filters.tarotista} onChange={(e) => setFilters({ ...filters, tarotista: e.target.value })} placeholder="Nombre" /></label>
+          <label>
+            <span>Tarotista</span>
+            <select value={filters.tarotista_id} onChange={(e) => setFilters({ ...filters, tarotista_id: e.target.value })}>
+              <option value="">Todas las tarotistas</option>
+              {activeTarotists.map((tarotist) => <option key={tarotist.id} value={tarotist.id}>{tarotist.name}</option>)}
+              {inactiveTarotists.length ? (
+                <optgroup label="Histórico">
+                  {inactiveTarotists.map((tarotist) => <option key={tarotist.id} value={tarotist.id}>{tarotist.name}</option>)}
+                </optgroup>
+              ) : null}
+            </select>
+          </label>
+          <label>
+            <span>Código</span>
+            <select value={filters.codigo_categoria} onChange={(e) => setFilters({ ...filters, codigo_categoria: e.target.value })}>
+              <option value="">Todos los códigos</option>
+              {CODE_OPTIONS.map((code) => <option key={code.value} value={code.value}>{code.label}</option>)}
+            </select>
+          </label>
           <label><span>Telefonista</span><input value={filters.telefonista} onChange={(e) => setFilters({ ...filters, telefonista: e.target.value })} placeholder="María, Yami, Michael..." /></label>
           <label><span>Método de pago</span><select value={filters.metodo} onChange={(e) => setFilters({ ...filters, metodo: e.target.value })}><option value="">Todos los métodos</option>{methods.map((method) => <option key={method.value} value={method.value}>{method.label}</option>)}</select></label>
           <label><span>Desde</span><input type="date" value={filters.from} onChange={(e) => setFilters({ ...filters, from: e.target.value })} /></label>
           <label><span>Hasta</span><input type="date" value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} /></label>
         </div>
         {advanced ? <div className={styles.advancedGrid}>
-          <label><span>Código</span><input value={filters.codigo} onChange={(e) => setFilters({ ...filters, codigo: e.target.value })} placeholder="Free, rueda, cliente..." /></label>
           <label><span>Captado</span><select value={filters.captado} onChange={(e) => setFilters({ ...filters, captado: e.target.value })}><option value="">Todos</option><option value="true">Sí</option><option value="false">No</option></select></label>
           <label><span>Promo</span><select value={filters.promo} onChange={(e) => setFilters({ ...filters, promo: e.target.value })}><option value="">Todos</option><option value="true">Sí</option><option value="false">No</option></select></label>
           <label><span>Llamada CALL</span><select value={filters.call} onChange={(e) => setFilters({ ...filters, call: e.target.value })}><option value="">Todas</option><option value="true">Sí</option><option value="false">No</option></select></label>
