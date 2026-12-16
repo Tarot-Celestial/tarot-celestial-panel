@@ -14,6 +14,20 @@ export async function GET(req: Request) {
       if (value.length > 200) return NextResponse.json({ ok: false, error: "El filtro es demasiado largo." }, { status: 400 });
       if (value) filters[key] = value;
     }
+    const tarotistId = params.get("tarotista_id");
+    if (tarotistId) {
+      if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(tarotistId)) {
+        return NextResponse.json({ ok: false, error: "Tarotista inválida." }, { status: 400 });
+      }
+      filters.tarotista_id = tarotistId.toLowerCase();
+    }
+    const code = params.get("codigo_categoria");
+    if (code) {
+      if (!["free", "cliente", "rueda", "repite"].includes(code)) {
+        return NextResponse.json({ ok: false, error: "Código inválido." }, { status: 400 });
+      }
+      filters.codigo_categoria = code;
+    }
     for (const key of ["from","to"]) {
       const value = params.get(key);
       if (!value) continue;
